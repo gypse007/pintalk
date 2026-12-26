@@ -48,6 +48,10 @@ class TalkScreen extends StatefulWidget {
   /// (two screens with the same user kick each other off the server).
   static final Set<String> _openRooms = <String>{};
 
+  /// The newest screen. Only it may drive the mic service and the island, so
+  /// a screen that is closing cannot switch them off under a newer one.
+  static Object? _owner;
+
   /// Opens a room. Does nothing if that room is already open.
   /// Opening a room never rings: use the ring button for that.
   static void open(
@@ -103,6 +107,14 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   Fix? _me;
   MeetPoint? _meet;
+  bool _islandOn = false;
+  String _islandAlert = '';
+  DateTime? _islandAlertAt;
+  String? _pendingOpen;
+  List<Map<String, Object>> _people = <Map<String, Object>>[];
+  List<Map<String, Object>> _circles = <Map<String, Object>>[];
+  final List<StreamSubscription<Object?>> _roomSubs =
+      <StreamSubscription<Object?>>[];
   final ArrivalTracker _nearPerson = ArrivalTracker();
   final ArrivalTracker _nearMeet = ArrivalTracker(near: 60, far: 120);
   final Map<String, Fix> _others = <String, Fix>{};
@@ -156,13 +168,17 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _shareLoc = Privacy.canShare(rid);
     if (_isGroup) _loadGroup(rid!);
     _wireRoom();
+    TalkScreen._owner = this;
     _native.setMethodCallHandler((call) async {
       if (call.method == 'toggleTalk' && !_handsFree) await _talk(!_talking);
+      if (call.method == 'island') await _onIsland(call.arguments as Map);
       return null;
     });
+    if (rid != null) _startIsland();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       _voiceWatch();
       _refresh();
+      _pushIsland();
     });
     _watchdog = Timer.periodic(const Duration(seconds: 10), (_) => _watch());
     _declineSub = Push.declined.listen((id) {
@@ -209,8 +225,15 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _events?.dispose();
     _room.removeListener(_refresh);
     _disposeRoom(_room);
-    _native.setMethodCallHandler(null);
-    _native.invokeMethod<void>('stopMic').catchError((Object _) {});
+    for (final s in _roomSubs) {
+      s.cancel();
+    }
+    if (identical(TalkScreen._owner, this)) {
+      TalkScreen._owner = null;
+      _native.setMethodCallHandler(null);
+      _native.invokeMethod<void>('islandHide').catchError((Object _) {});
+      _native.invokeMethod<void>('stopMic').catchError((Object _) {});
+    }
     super.dispose();
   }
 
@@ -222,7 +245,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _sendFix();
       _watch();
       _autoFit();
+      _openPending();
     }
+    _pushIsland();
   }
 
   void _refresh() {
@@ -328,6 +353,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   void _snack(String text) {
     if (!mounted) return;
+    _flash(text);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(text)));
   }
@@ -706,6 +732,177 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _refresh();
   }
 
+  // ----------------------------------------------------------------- island
+
+  Future<void> _startIsland() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _islandOn = prefs.getBool('island_on') ?? false;
+    _roomSubs.add(Backend.myConnections().listen((snap) {
+      _people = <Map<String, Object>>[
+        for (final d in snap.docs)
+          if (d.data()['status'] == 'accepted')
+            <String, Object>{'id': d.id, 'name': _otherName(d.data())},
+      ];
+    }, onError: (Object e) => _note('Island list: $e')));
+    _roomSubs.add(Backend.myCircles().listen((snap) {
+      _circles = <Map<String, Object>>[
+        for (final d in snap.docs)
+          <String, Object>{
+            'id': Backend.circleRoomId(d.id),
+            'name': (d.data()['name'] as String?) ?? 'Circle',
+          },
+      ];
+    }, onError: (Object e) => _note('Island list: $e')));
+  }
+
+  String _otherName(Map<String, dynamic> connection) {
+    final names = (connection['names'] as Map?) ?? const <String, dynamic>{};
+    for (final e in names.entries) {
+      if (e.key != Backend.uid) return e.value.toString();
+    }
+    return 'Friend';
+  }
+
+  Future<void> _toggleIsland() async {
+    final on = !_islandOn;
+    if (on) {
+      var allowed = false;
+      try {
+        allowed = await _native.invokeMethod<bool>('islandAllowed') ?? false;
+      } catch (_) {}
+      if (!allowed) {
+        _snack('Allow "Display over other apps" for PinTalk, then turn the island on again.');
+        await _native.invokeMethod<void>('islandPermission').catchError((Object _) {});
+        return;
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('island_on', on);
+    _islandOn = on;
+    _snack(on ? 'Island on: it appears when you leave the app' : 'Island off');
+    _refresh();
+  }
+
+  /// Shown on the island for a few seconds.
+  void _flash(String text) {
+    _islandAlert = text;
+    _islandAlertAt = DateTime.now();
+    _pushIsland();
+  }
+
+  void _pushIsland() {
+    final id = widget.connectionId;
+    if (id == null || _leaving || !identical(TalkScreen._owner, this)) return;
+    final away = _life == AppLifecycleState.paused ||
+        _life == AppLifecycleState.hidden;
+    if (!_islandOn || !away) {
+      _native.invokeMethod<void>('islandHide').catchError((Object _) {});
+      return;
+    }
+    final me = _me;
+    final rooms = <Map<String, Object>>[..._circles, ..._people];
+    final name = _isGroup ? _groupName : (widget.partnerLabel ?? 'Friend');
+    if (!rooms.any((r) => r['id'] == id)) {
+      rooms.insert(0, <String, Object>{'id': id, 'name': name});
+    }
+    var title = name;
+    if (me != null && _others.isNotEmpty) title = '$name \u00b7 ${_nearestText(me)}';
+    final meet = _meetPoint;
+    final line = _talking
+        ? 'You are talking'
+        : (_room.remoteParticipants.isNotEmpty
+            ? '${_room.remoteParticipants.length} here with you'
+            : _waitingText());
+    final recent = _islandAlertAt != null &&
+        DateTime.now().difference(_islandAlertAt!).inSeconds < 6;
+    _native.invokeMethod<void>('islandShow', <String, Object>{
+      'rooms': rooms,
+      'liveId': id,
+      'title': title,
+      'line': meet != null && me != null
+          ? '$line \u00b7 meet point ${_distanceText(_metres(me.point, meet))}'
+          : line,
+      'talking': _talking,
+      'navigate': meet != null || _others.isNotEmpty,
+      'alert': recent ? _islandAlert : '',
+    }).catchError((Object _) {});
+  }
+
+  Future<void> _onIsland(Map<dynamic, dynamic> event) async {
+    final action = event['action'];
+    final id = event['id'] as String?;
+    final live = id == widget.connectionId;
+    switch (action) {
+      case 'talkDown':
+        if (!live || _handsFree) return;
+        _downAt = DateTime.now();
+        _wasTalking = _talking;
+        await _talk(!_talking);
+      case 'talkUp':
+        // Same as the big button: a quick tap stays on, a hold stops.
+        if (!_handsFree &&
+            !_wasTalking &&
+            DateTime.now().difference(_downAt).inMilliseconds > 400) {
+          await _talk(false);
+        }
+      case 'talkCancel':
+        if (!_handsFree && !_wasTalking) await _talk(false);
+      case 'talkToggle':
+        if (live && !_handsFree) await _talk(!_talking);
+      case 'ring':
+        if (live) await _ring();
+      case 'nudge':
+        if (id != null) await _nudge(id);
+      case 'navigate':
+        final meet = _meetPoint;
+        final me = _me;
+        if (meet != null) {
+          await _navigateTo(meet);
+        } else if (_others.isNotEmpty) {
+          final list = _others.values.toList();
+          if (me != null) {
+            list.sort((a, b) => _metres(me.point, a.point)
+                .compareTo(_metres(me.point, b.point)));
+          }
+          await _navigateTo(list.first.point);
+        }
+      case 'open':
+        _pendingOpen = live ? null : id;
+        if (_life == AppLifecycleState.resumed) _openPending();
+    }
+    _pushIsland();
+  }
+
+  Future<void> _nudge(String id) async {
+    final result = await Backend.ring(id, 'nudge');
+    final sent = (result['sent'] as num?) ?? 0;
+    final reason = result['reason'];
+    _flash(sent > 0
+        ? 'Nudge sent'
+        : (reason == 'throttled'
+            ? 'Already nudged. Wait 2 minutes.'
+            : (reason == 'no-device'
+                ? 'Their phone is not set up for nudges'
+                : 'Could not nudge')));
+  }
+
+  /// Moves to the room picked on the island, once the app is on screen.
+  Future<void> _openPending() async {
+    final id = _pendingOpen;
+    if (id == null || !mounted) return;
+    _pendingOpen = null;
+    String? label;
+    for (final r in <Map<String, Object>>[..._circles, ..._people]) {
+      if (r['id'] == id) label = r['name'] as String?;
+    }
+    final nav = Navigator.of(context);
+    nav.popUntil((route) => route.isFirst);
+    // Let the old room close fully before the new one starts.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    TalkScreen.open(nav, connectionId: id, label: label);
+  }
+
   // ---------------------------------------------------------------- meet up
 
   LatLng? get _meetPoint {
@@ -798,6 +995,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   /// A message on screen when the app is open, otherwise a notification.
   void _alert(String text) {
     _note(text);
+    _flash(text);
     if (_life == AppLifecycleState.resumed) {
       HapticFeedback.vibrate();
       _snack(text);
@@ -1473,11 +1671,17 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
           if (v == 'privacy') _openPrivacy();
           if (v == 'members') _showMembers();
           if (v == 'diag') _showDiagnostics();
+          if (v == 'island') _toggleIsland();
         },
         itemBuilder: (_) => [
           const PopupMenuItem(value: 'privacy', child: Text('Location sharing')),
           if (_isGroup) const PopupMenuItem(value: 'members', child: Text('Members')),
           const PopupMenuItem(value: 'diag', child: Text('Diagnostics')),
+          if (widget.connectionId != null)
+            PopupMenuItem(
+              value: 'island',
+              child: Text(_islandOn ? 'Turn island off' : 'Turn island on'),
+            ),
         ],
       ),
     );

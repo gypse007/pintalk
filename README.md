@@ -116,3 +116,11 @@ Write down what fails, with the phone model. That is the real result of this pro
 - **Meet point.** Long-press the map and confirm. Everyone in the room sees the pin; tap it to navigate or remove it. It lasts while at least one person stays in the room.
 - **Arrival alerts.** When someone comes within 100 m of you, or within 60 m of the meet point.
 - **Navigate.** Opens Google Maps to the meet point, or to a person if there is no meet point.
+
+## Version 9 (Island)
+
+- Turn it on from the room's menu and allow **Display over other apps**. It appears when you leave the app while a room is open.
+- Tap the pill to expand. **Swipe left or right** to change person or group, **swipe up** to close.
+- In the room you are in: Talk (tap or hold), Ring, Nudge, Navigate. In other rooms: Nudge, or Open PinTalk to join.
+- Group nudges need the updated server function: run the Firebase deploy workflow.
+- Sits under the status bar. It does not show on the lock screen.

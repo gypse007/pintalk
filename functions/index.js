@@ -130,7 +130,7 @@ async function sendRing(request) {
   const conn = room.data;
   const others = room.members.filter((m) => m !== uid);
   const myName = room.names[uid] || 'Someone';
-  if (room.isCircle && (kind === 'nudge' || kind === 'decline')) {
+  if (room.isCircle && kind === 'decline') {
     return { sent: 0, reason: 'not-for-circles' };
   }
 
@@ -170,7 +170,7 @@ async function sendRing(request) {
     };
   } else {
     message = {
-      notification: { title: myName + ' wants to talk to you', body: 'Tap to see where they are.' },
+      notification: { title: myName + (room.isCircle ? ' \u00b7 ' + room.label : '') + ' wants to talk to you', body: 'Tap to see where they are.' },
       data: { type: 'nudge', connectionId: id, callerName: myName },
       android: {
         priority: 'high',

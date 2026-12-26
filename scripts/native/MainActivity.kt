@@ -29,6 +29,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var island: IslandOverlay? = null
+
+    override fun onDestroy() {
+        island?.hide()
+        super.onDestroy()
+    }
+
     /** A pop-up notification for arrivals and meet point changes. */
     private fun showAlert(text: String) {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -59,6 +66,17 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pintalk/native")
+
+        island?.hide()
+        island = IslandOverlay(applicationContext) { action, data ->
+            runOnUiThread {
+                // "open" brings the app forward; Dart then picks the room.
+                if (action == "open") {
+                    packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
+                }
+                channel.invokeMethod("island", data + ("action" to action))
+            }
+        }
 
         MicService.onToggle = {
             runOnUiThread { channel.invokeMethod("toggleTalk", null) }
@@ -96,6 +114,28 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("mic", e.toString(), null)
                     }
+                }
+                "islandAllowed" -> result.success(island?.allowed() == true)
+                "islandPermission" -> {
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + packageName)
+                            )
+                        )
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("settings", e.toString(), null)
+                    }
+                }
+                "islandShow" -> {
+                    island?.show(call.arguments as? Map<*, *> ?: emptyMap<String, Any>())
+                    result.success(true)
+                }
+                "islandHide" -> {
+                    island?.hide()
+                    result.success(true)
                 }
                 "alert" -> {
                     try {

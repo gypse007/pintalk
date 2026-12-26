@@ -24,6 +24,7 @@ PERMISSIONS = [
     "POST_NOTIFICATIONS",
     "WAKE_LOCK",
     "VIBRATE",
+    "SYSTEM_ALERT_WINDOW",
     "USE_FULL_SCREEN_INTENT",
     "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
 ]
@@ -66,10 +67,10 @@ def install_kotlin(root: pathlib.Path) -> bool:
     if not kotlin.exists():
         print("Kotlin folder not found: " + str(kotlin), file=sys.stderr)
         return False
-    for name in ("MainActivity.kt", "MicService.kt"):
+    for name in ("MainActivity.kt", "MicService.kt", "IslandOverlay.kt"):
         source = root / "scripts/native" / name
         (kotlin / name).write_text(source.read_text())
-    print("MainActivity.kt and MicService.kt installed.")
+    print("MainActivity.kt, MicService.kt and IslandOverlay.kt installed.")
     return True
 
 
