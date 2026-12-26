@@ -2,6 +2,8 @@ package app.circles.talkloc
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Notification
+import android.app.PendingIntent
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -25,6 +27,33 @@ class MainActivity : FlutterActivity() {
             ch.lightColor = 0xFF0B6B5D.toInt()
             nm.createNotificationChannel(ch)
         }
+    }
+
+    /** A pop-up notification for arrivals and meet point changes. */
+    private fun showAlert(text: String) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val open = PendingIntent.getActivity(
+            this, 3,
+            packageManager.getLaunchIntentForPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, "nudge")
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
+        }
+        nm.notify(
+            text.hashCode(),
+            builder
+                .setSmallIcon(android.R.drawable.ic_dialog_map)
+                .setContentTitle("PinTalk")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+        )
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -66,6 +95,29 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("mic", e.toString(), null)
+                    }
+                }
+                "alert" -> {
+                    try {
+                        showAlert(call.arguments as? String ?: "")
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("alert", e.toString(), null)
+                    }
+                }
+                "navigate" -> {
+                    try {
+                        val lat = call.argument<Double>("lat")!!
+                        val lng = call.argument<Double>("lng")!!
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
+                            )
+                        )
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("navigate", e.toString(), null)
                     }
                 }
                 "manufacturer" -> result.success(Build.MANUFACTURER ?: "")

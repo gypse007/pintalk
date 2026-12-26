@@ -1,7 +1,7 @@
 name: talkloc
 description: PinTalk - push-to-talk voice with live location on one screen.
 publish_to: 'none'
-version: 0.5.0+7
+version: 0.6.0+8
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -23,6 +23,8 @@ dependencies:
   flutter_callkit_incoming: ^2.5.0
 
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_launcher_icons: ^0.14.3
 
 flutter_launcher_icons:

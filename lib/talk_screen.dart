@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend.dart';
+import 'meetup.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'push.dart';
@@ -101,6 +102,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   final MapController _map = MapController();
 
   Fix? _me;
+  MeetPoint? _meet;
+  final ArrivalTracker _nearPerson = ArrivalTracker();
+  final ArrivalTracker _nearMeet = ArrivalTracker(near: 60, far: 120);
   final Map<String, Fix> _others = <String, Fix>{};
   String _status = 'Starting...';
   String? _connError;
@@ -527,6 +531,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         _ringStartedAt = null;
         _declinedText = null;
         _sendFix();
+        _sendMeet();
         _refresh();
       })
       ..on<ParticipantDisconnectedEvent>((e) {
@@ -541,6 +546,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       ..on<RoomReconnectedEvent>((e) {
         _note('Reconnected');
         _sendFix();
+        _sendMeet();
         _refresh();
       })
       ..on<RoomDisconnectedEvent>((e) {
@@ -572,6 +578,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _connectedOnce = true;
       _note('Connected to the room');
       _sendFix();
+      _sendMeet();
     } catch (e) {
       final text = e.toString();
       var hint = '';
@@ -634,6 +641,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   }
 
   void _onData(DataReceivedEvent e) {
+    if (e.topic == 'meet') {
+      _onMeet(e);
+      return;
+    }
     if (e.topic != null && e.topic != 'loc') return;
     try {
       final map = jsonDecode(utf8.decode(e.data)) as Map<String, dynamic>;
@@ -650,6 +661,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         DateTime.now(),
       );
       _autoFit();
+      _checkArrivals();
       _refresh();
     } catch (_) {
       // Ignore anything that is not a location message.
@@ -692,6 +704,201 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _native.invokeMethod<void>('talking', on).catchError((Object _) {});
     }
     _refresh();
+  }
+
+  // ---------------------------------------------------------------- meet up
+
+  LatLng? get _meetPoint {
+    final m = _meet;
+    return m != null && m.isSet ? LatLng(m.lat!, m.lng!) : null;
+  }
+
+  double _metres(LatLng a, LatLng b) => Geolocator.distanceBetween(
+      a.latitude, a.longitude, b.latitude, b.longitude);
+
+  Future<void> _sendMeet() async {
+    final m = _meet;
+    if (m == null || _room.connectionState != ConnectionState.connected) return;
+    try {
+      await _room.localParticipant?.publishData(
+        utf8.encode(jsonEncode(m.toJson())),
+        reliable: true,
+        topic: 'meet',
+      );
+    } catch (e) {
+      _note('Sending the meet point failed: $e');
+    }
+  }
+
+  void _onMeet(DataReceivedEvent e) {
+    try {
+      final m = MeetPoint.fromJson(jsonDecode(utf8.decode(e.data)));
+      if (m == null || !m.isNewerThan(_meet)) return;
+      final had = _meetPoint;
+      _meet = m;
+      final moved = had != _meetPoint;
+      if (moved) {
+        _nearMeet.forget((_) => true);
+        final who = m.by.isEmpty ? 'Someone' : m.by;
+        _alert(m.isSet
+            ? '$who set a meet point'
+            : '$who removed the meet point');
+        _autoFit();
+        _checkArrivals();
+      }
+      _refresh();
+    } catch (_) {}
+  }
+
+  /// Sets the meet point, or removes it when [p] is null.
+  Future<void> _setMeet(LatLng? p) async {
+    final name = _room.localParticipant?.name ?? '';
+    _meet = MeetPoint(
+      lat: p?.latitude,
+      lng: p?.longitude,
+      rev: MeetPoint.nextRev(_meet, DateTime.now().millisecondsSinceEpoch),
+      by: name,
+    );
+    _nearMeet.forget((_) => true);
+    _note(p == null ? 'Meet point removed' : 'Meet point set');
+    _follow = true;
+    _fitNow();
+    _checkArrivals();
+    _refresh();
+    await _sendMeet();
+  }
+
+  void _checkArrivals() {
+    final me = _me;
+    final meet = _meetPoint;
+    for (final entry in _others.entries) {
+      final f = entry.value;
+      // A rough fix could be hundreds of metres out: wait for a better one.
+      if (f.accuracy > 75) continue;
+      final name = _nameOf(entry.key);
+      if (meet != null &&
+          _nearMeet.update(entry.key, _metres(f.point, meet))) {
+        _alert('$name reached the meet point');
+      }
+      if (me != null && me.accuracy <= 75) {
+        final d = _metres(me.point, f.point);
+        if (_nearPerson.update(entry.key, d)) {
+          _alert('$name is ${_distanceText(d)} from you');
+        }
+      }
+    }
+    if (me != null &&
+        me.accuracy <= 75 &&
+        meet != null &&
+        _nearMeet.update('me', _metres(me.point, meet))) {
+      _alert('You reached the meet point');
+    }
+  }
+
+  /// A message on screen when the app is open, otherwise a notification.
+  void _alert(String text) {
+    _note(text);
+    if (_life == AppLifecycleState.resumed) {
+      HapticFeedback.vibrate();
+      _snack(text);
+    } else {
+      _native.invokeMethod<void>('alert', text).catchError((Object _) {});
+    }
+  }
+
+  Future<void> _navigateTo(LatLng p) async {
+    try {
+      await _native.invokeMethod<void>(
+          'navigate', <String, double>{'lat': p.latitude, 'lng': p.longitude});
+    } catch (_) {
+      _snack('Could not open a maps app.');
+    }
+  }
+
+  /// Goes to the meet point if there is one, else to a person.
+  void _navigate() {
+    final meet = _meetPoint;
+    if (meet != null) {
+      _navigateTo(meet);
+    } else if (_others.length == 1) {
+      _navigateTo(_others.values.first.point);
+    } else {
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: AppColors.cream,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final e in _others.entries)
+                ListTile(
+                  leading: const Icon(Icons.directions),
+                  title: Text('Navigate to ${_nameOf(e.key)}'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _navigateTo(e.value.point);
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
+  /// A long-press on the map: ask before moving everyone's meet point.
+  Future<void> _confirmMeet(LatLng p) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Meet here?'),
+        content: const Text('Everyone in this room will see this point.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Set meet point'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted) await _setMeet(p);
+  }
+
+  void _meetMenu() {
+    final meet = _meetPoint;
+    if (meet == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.directions),
+              title: const Text('Navigate to meet point'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _navigateTo(meet);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Remove for everyone'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _setMeet(null);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // --------------------------------------------------------------- location
@@ -807,12 +1014,14 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _me = Fix(p.latitude, p.longitude, p.accuracy, DateTime.now());
     _sendFix();
     _autoFit();
+    _checkArrivals();
     _refresh();
   }
 
   List<LatLng> _allPoints() => <LatLng>[
         if (_me != null) _me!.point,
         ..._others.values.map((f) => f.point),
+        if (_meetPoint != null) _meetPoint!,
       ];
 
   /// The part of the screen not covered by the top bar or the bottom panel.
@@ -1460,7 +1669,31 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
+      if (_meetPoint != null)
+        Marker(
+          point: _meetPoint!,
+          width: 48,
+          height: 48,
+          // The tip of the pin sits on the chosen place.
+          alignment: Alignment.topCenter,
+          child: GestureDetector(
+            onTap: _meetMenu,
+            child: const Icon(
+              Icons.location_on,
+              color: AppColors.ink,
+              size: 48,
+              semanticLabel: 'Meet point',
+            ),
+          ),
+        ),
     ];
+
+    final meet = _meetPoint;
+    final meetLine = meet == null
+        ? 'Long-press the map to set a meet point'
+        : (me == null
+            ? 'Meet point set'
+            : 'Meet point: ${_distanceText(_metres(me.point, meet))} away');
 
     final double? lowAccuracy =
         (me != null && me.accuracy > 100) ? me.accuracy : null;
@@ -1474,6 +1707,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               options: MapOptions(
                 initialCenter: const LatLng(20.5937, 78.9629),
                 initialZoom: 4.5,
+                onLongPress: (_, point) => _confirmMeet(point),
                 onPositionChanged: (camera, hasGesture) {
                   if (hasGesture && _follow) {
                     _follow = false;
@@ -1618,6 +1852,19 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        meetLine,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   if (_isGroup)
                     Row(
@@ -1713,7 +1960,27 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 20),
-                      const SizedBox(width: 64),
+                      SizedBox(
+                        width: 64,
+                        child: (meet == null && _others.isEmpty)
+                            ? null
+                            : Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _circleButton(
+                                      Icons.directions, 'Navigate', _navigate),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Navigate',
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 14),

@@ -110,3 +110,9 @@ Write down what fails, with the phone model. That is the real result of this pro
 - **Tap to talk** (tap again to stop) or hold. **Hands-free** keeps the mic open and turns itself off after 2 quiet minutes.
 - The token is made by a server function (`functions/index.js`). Deploy steps need three GitHub secrets for LiveKit and one for Firebase (see the chat).
 - "Manual test mode" in the top-right menu still works with a hand-made token.
+
+## Version 8 (Meet up)
+
+- **Meet point.** Long-press the map and confirm. Everyone in the room sees the pin; tap it to navigate or remove it. It lasts while at least one person stays in the room.
+- **Arrival alerts.** When someone comes within 100 m of you, or within 60 m of the meet point.
+- **Navigate.** Opens Google Maps to the meet point, or to a person if there is no meet point.
