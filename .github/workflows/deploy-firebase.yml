@@ -21,8 +21,16 @@ jobs:
           node-version: '22'
       - name: Install Firebase tools
         run: npm install -g firebase-tools
-      - name: Save the deploy key
-        run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/key.json"
+      - name: Save and verify deploy key
+        env:
+          SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA_KEY" ]; then
+            echo "::error::Missing GitHub secret FIREBASE_SERVICE_ACCOUNT. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/key.json"
+          node -e "const fs=require('fs'); JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/key.json', 'utf8'));"
       - name: Deploy rules
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/key.json
@@ -40,8 +48,16 @@ jobs:
         run: npm install -g firebase-tools
       - name: Install function packages
         run: npm install --prefix functions
-      - name: Save the deploy key
-        run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/key.json"
+      - name: Save and verify deploy key
+        env:
+          SA_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA_KEY" ]; then
+            echo "::error::Missing GitHub secret FIREBASE_SERVICE_ACCOUNT. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          printf '%s' "$SA_KEY" > "$RUNNER_TEMP/key.json"
+          node -e "const fs=require('fs'); JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/key.json', 'utf8'));"
       - name: Store the LiveKit secrets in Firebase
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/key.json
@@ -50,6 +66,10 @@ jobs:
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
         run: |
           for NAME in LIVEKIT_API_KEY LIVEKIT_API_SECRET LIVEKIT_URL; do
+            if [ -z "${!NAME}" ]; then
+              echo "::error::Missing GitHub secret $NAME. Add it under Settings > Secrets and variables > Actions."
+              exit 1
+            fi
             printf '%s' "${!NAME}" | firebase functions:secrets:set "$NAME" --data-file - --force --project pintalk-264bb --non-interactive
           done
       - name: Deploy the function
