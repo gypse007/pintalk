@@ -3314,7 +3314,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                                 child: Text(
                                   activeNav != null && me != null
                                       ? 'Guiding to ${activeNav.label} · ${_distanceText(_metres(me.point, activeNav.point))} ${_compass(Geolocator.bearingBetween(me.lat, me.lng, activeNav.point.latitude, activeNav.point.longitude))}'
-                                      : statusLine,
+                                      : (_isGroup
+                                          ? '$liveCount in room · ${_nearestText(me)}'
+                                          : (distance == '-' ? meetLine : '$distance · $direction')),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -3329,6 +3331,48 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                                   onPressed: () => setState(() => _navTarget = null),
                                   child: const Text('Clear'),
                                 ),
+                              Tooltip(
+                                message: _shareLoc ? 'Hide my pin' : 'Share my pin',
+                                child: InkWell(
+                                  onTap: () => _setShare(!_shareLoc),
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: _shareLoc ? AppColors.greenSoft : AppColors.sand,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      _shareLoc ? Icons.location_on : Icons.location_off_outlined,
+                                      size: 17,
+                                      color: _shareLoc ? AppColors.green : AppColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: _handsFree ? 'Switch to PTT' : 'Hands-free open mic',
+                                child: InkWell(
+                                  onTap: () => _setHandsFree(!_handsFree),
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: _handsFree ? AppColors.sosTint : AppColors.sand,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      _handsFree ? Icons.headset_mic_rounded : Icons.headset_mic_outlined,
+                                      size: 17,
+                                      color: _handsFree ? AppColors.orangeDark : AppColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
                               Icon(
                                 _sheetExpanded
                                     ? Icons.expand_more_rounded
@@ -3420,88 +3464,6 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                             },
                     ),
                   if (_locError != null) _banner(_locError!),
-                  // Compact always-visible live status + one-tap toggles (no expand needed).
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _isGroup
-                                ? '$liveCount in room · ${_nearestText(me)}'
-                                : (distance == '-' ? statusLine : '$distance · $direction'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        TactilePress(
-                          onTap: () => _setShare(!_shareLoc),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: _shareLoc ? AppColors.greenSoft : AppColors.sand,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _shareLoc ? Icons.location_on : Icons.location_off_outlined,
-                                  size: 14,
-                                  color: _shareLoc ? AppColors.green : AppColors.muted,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _shareLoc ? 'Pin On' : 'Pin Off',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _shareLoc ? AppColors.green : AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        TactilePress(
-                          onTap: () => _setHandsFree(!_handsFree),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: _handsFree ? const Color(0xFFFDE4DB) : AppColors.sand,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.headset_mic_outlined,
-                                  size: 14,
-                                  color: _handsFree ? AppColors.orangeDark : AppColors.muted,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _handsFree ? 'Open Mic' : 'PTT',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _handsFree ? AppColors.orangeDark : AppColors.muted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   if (_latestOpsBanner != null &&
                       _latestOpsBannerAt != null &&
                       DateTime.now().difference(_latestOpsBannerAt!).inSeconds <
@@ -3638,17 +3600,6 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         actionLabel: 'Open app settings',
                         onAction: () => openAppSettings(),
                       ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        statusLine,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ),
                     if (gpsLine.isNotEmpty)
                       Align(
                         alignment: Alignment.centerLeft,
@@ -3712,23 +3663,6 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                           _tile('Updated', updated),
                         ],
                       ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        FilterChip(
-                          label: const Text('Share my location'),
-                          selected: _shareLoc,
-                          onSelected: _setShare,
-                        ),
-                        const SizedBox(width: 8),
-                        FilterChip(
-                          label: const Text('Hands-free'),
-                          selected: _handsFree,
-                          onSelected: _setHandsFree,
-                        ),
-                      ],
-                    ),
                   ],
                   const SizedBox(height: 10),
                   Row(
@@ -3787,45 +3721,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 20),
-                      SizedBox(
-                        width: 64,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Material(
-                              color: _handsFree ? AppColors.greenSoft : Colors.white,
-                              elevation: 2,
-                              shape: CircleBorder(
-                                side: BorderSide(
-                                  color: _handsFree ? AppColors.green : AppColors.surfaceHigh,
-                                ),
-                              ),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: () => _setHandsFree(!_handsFree),
-                                child: SizedBox(
-                                  width: 56,
-                                  height: 56,
-                                  child: Icon(
-                                    _handsFree ? Icons.headset_mic_rounded : Icons.headset_mic_outlined,
-                                    color: _handsFree ? AppColors.green : AppColors.ink,
-                                    size: 24,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _handsFree ? 'Open' : 'Hands-free',
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      const SizedBox(width: 64),
                     ],
                   ),
                   const SizedBox(height: 14),
