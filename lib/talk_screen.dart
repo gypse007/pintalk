@@ -292,14 +292,27 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         break;
       }
     }
+    final nextLabel = _isGroup ? _groupName : (widget.partnerLabel ?? 'Room');
+    final nextSolo = _soloId == null ? null : _nameOf(_soloId!);
+    final prev = CallSessionHub.active.value;
+    if (prev != null &&
+        prev.connectionId == rid &&
+        prev.label == nextLabel &&
+        prev.isGroup == _isGroup &&
+        prev.talking == _talking &&
+        prev.mutedCount == _mutedIds.length &&
+        prev.speakerName == speaker &&
+        prev.soloName == nextSolo) {
+      return;
+    }
     CallSessionHub.active.value = CallSessionInfo(
       connectionId: rid,
-      label: _isGroup ? _groupName : (widget.partnerLabel ?? 'Room'),
+      label: nextLabel,
       isGroup: _isGroup,
       talking: _talking,
       mutedCount: _mutedIds.length,
       speakerName: speaker,
-      soloName: _soloId == null ? null : _nameOf(_soloId!),
+      soloName: nextSolo,
       onResume: CallSessionHub.resume,
       onToggleTalk: () {
         if (!_handsFree) _talk(!_talking);
@@ -386,9 +399,28 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   Future<void> _start() async {
     _note('Opened by ${widget.openedFrom}');
+    // 1. Connect voice FIRST so talking works immediately without being
+    //    blocked by location disclosure or Android settings screens.
+    try {
+      if (!await Permission.microphone.isGranted) {
+        await Permission.microphone.request();
+      }
+    } catch (e) {
+      _note('Mic permission error: $e');
+    }
+    _syncCallHub();
+    await _connect();
+    await _startMic();
+    if (widget.ringOnStart &&
+        widget.connectionId != null &&
+        _room.connectionState == ConnectionState.connected) {
+      await _ring();
+    }
+
+    // 2. Then handle location disclosure, permissions & GPS stream.
     final prefs = await SharedPreferences.getInstance();
     var agreed = prefs.getBool('loc_disclosure_ok') ?? false;
-    if (!agreed) {
+    if (!agreed && mounted) {
       try {
         agreed = await _showDisclosure();
         if (agreed) await prefs.setBool('loc_disclosure_ok', true);
@@ -397,27 +429,24 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       }
     }
     var locationOk = false;
-    try {
-      if (agreed) {
+    if (agreed) {
+      try {
         locationOk = await _askPermissions(prefs);
-        await _askBackgroundRun(prefs);
-      } else if (!await Permission.microphone.isGranted) {
-        await Permission.microphone.request();
+      } catch (e) {
+        _note('Permission prompt error: $e');
       }
-    } catch (e) {
-      _note('Permission prompt error: $e');
-    }
-    await _connect();
-    await _startMic();
-    if (widget.ringOnStart &&
-        widget.connectionId != null &&
-        _room.connectionState == ConnectionState.connected) {
-      await _ring();
-    }
-    if (locationOk && _shareLoc) {
-      await _startLocation();
+      if (locationOk && _shareLoc) {
+        await _startLocation();
+      }
+      try {
+        await _askBackgroundRun(prefs);
+      } catch (e) {
+        _note('Background prompt error: $e');
+      }
     } else if (!locationOk) {
-      _status = 'Connected. Location sharing is off.';
+      _status = _room.connectionState == ConnectionState.connected
+          ? 'Connected. Location sharing is off.'
+          : _status;
       _refresh();
     }
   }
@@ -746,10 +775,11 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   void _watch() {
     if (_leaving) return;
-    if (_connectedOnce &&
-        !_giveUp &&
+    if (!_giveUp &&
         !_connecting &&
-        _room.connectionState == ConnectionState.disconnected) {
+        _reconnects < 6 &&
+        _room.connectionState == ConnectionState.disconnected &&
+        (_connectedOnce || _connError != null)) {
       _reconnects++;
       _note('Lost connection, reconnecting (try $_reconnects)');
       _rebuildAndConnect();
@@ -1045,6 +1075,21 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   Future<void> _talk(bool on) async {
     if (_talking == on) return;
+    if (on) {
+      if (_room.connectionState != ConnectionState.connected) {
+        _snack('Still connecting… retrying now.');
+        if (!_connecting) _rebuildAndConnect();
+        return;
+      }
+      try {
+        var mic = await Permission.microphone.status;
+        if (!mic.isGranted) mic = await Permission.microphone.request();
+        if (!mic.isGranted) {
+          _snack('Allow microphone access to talk.');
+          return;
+        }
+      } catch (_) {}
+    }
     setState(() => _talking = on);
     try {
       await _room.localParticipant?.setMicrophoneEnabled(on);
@@ -1054,6 +1099,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     if (_micService) {
       _native.invokeMethod<void>('talking', on).catchError((Object _) {});
     }
+    _syncCallHub();
     _refresh();
   }
 
@@ -2955,8 +3001,103 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         },
                       ),
                     ),
-                  if (_connError != null) _banner(_connError!),
+                  if (_connError != null)
+                    _banner(
+                      _connError!,
+                      actionLabel: _connecting ? null : 'Retry connection',
+                      onAction: _connecting
+                          ? null
+                          : () {
+                              _giveUp = false;
+                              _reconnects = 0;
+                              _connError = null;
+                              _refresh();
+                              _rebuildAndConnect();
+                            },
+                    ),
                   if (_locError != null) _banner(_locError!),
+                  // Compact always-visible live status + one-tap toggles (no expand needed).
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _isGroup
+                                ? '$liveCount in room · ${_nearestText(me)}'
+                                : (distance == '-' ? statusLine : '$distance · $direction'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        TactilePress(
+                          onTap: () => _setShare(!_shareLoc),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _shareLoc ? AppColors.greenSoft : AppColors.sand,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _shareLoc ? Icons.location_on : Icons.location_off_outlined,
+                                  size: 14,
+                                  color: _shareLoc ? AppColors.green : AppColors.muted,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _shareLoc ? 'Pin On' : 'Pin Off',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _shareLoc ? AppColors.green : AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        TactilePress(
+                          onTap: () => _setHandsFree(!_handsFree),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: _handsFree ? const Color(0xFFFDE4DB) : AppColors.sand,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.headset_mic_outlined,
+                                  size: 14,
+                                  color: _handsFree ? AppColors.orangeDark : AppColors.muted,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _handsFree ? 'Open Mic' : 'PTT',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _handsFree ? AppColors.orangeDark : AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   if (_latestOpsBanner != null &&
                       _latestOpsBannerAt != null &&
                       DateTime.now().difference(_latestOpsBannerAt!).inSeconds <
