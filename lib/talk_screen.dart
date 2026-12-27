@@ -12,6 +12,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ecosystem.dart';
 import 'backend.dart';
 import 'meetup.dart';
 import 'privacy.dart';
@@ -671,6 +672,12 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _onMeet(e);
       return;
     }
+    if (e.topic == 'call') {
+      final who = e.participant?.name ?? '';
+      final text = utf8.decode(e.data, allowMalformed: true);
+      _alert('${who.isEmpty ? 'Someone' : who}: $text');
+      return;
+    }
     if (e.topic != null && e.topic != 'loc') return;
     try {
       final map = jsonDecode(utf8.decode(e.data)) as Map<String, dynamic>;
@@ -691,6 +698,20 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _refresh();
     } catch (_) {
       // Ignore anything that is not a location message.
+    }
+  }
+
+  Future<void> _sendCall(String text) async {
+    if (_room.connectionState != ConnectionState.connected) {
+      _snack('Not connected. "$text" was not sent.');
+      return;
+    }
+    try {
+      await _room.localParticipant
+          ?.publishData(utf8.encode(text), reliable: true, topic: 'call');
+      _snack('Sent: $text');
+    } catch (e) {
+      _snack('"$text" was not sent. Try again.');
     }
   }
 
@@ -2022,6 +2043,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 children: [
                   if (_connError != null) _banner(_connError!),
                   if (_locError != null) _banner(_locError!),
+                  QuickCalls(onSend: _sendCall),
                   if (lowAccuracy != null)
                     _banner(
                       'Your GPS is only accurate to about '

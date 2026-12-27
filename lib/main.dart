@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import 'auth_screens.dart';
+import 'ecosystem.dart';
 import 'firebase_setup.dart';
 import 'privacy.dart';
 import 'push.dart';
@@ -12,6 +13,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: firebaseOptions);
   await Privacy.load();
+  await Ecosystem.load();
   FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
   runApp(const PinTalkApp());
 }

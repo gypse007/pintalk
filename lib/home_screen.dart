@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import 'backend.dart';
+import 'ecosystem.dart';
 import 'new_circle_screen.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
@@ -711,6 +712,7 @@ class _HomeScreenState extends State<HomeScreen> {
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
               children: [
+                const EcosystemPicker(),
                 Row(
                   children: [
                     Expanded(
