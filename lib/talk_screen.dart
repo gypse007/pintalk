@@ -19,6 +19,7 @@ import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'push.dart';
 import 'theme.dart';
+import 'ui/tactile.dart';
 
 /// One shared position (mine or my partner's).
 class Fix {
@@ -118,6 +119,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       <StreamSubscription<Object?>>[];
   final ArrivalTracker _nearPerson = ArrivalTracker();
   final ArrivalTracker _nearMeet = ArrivalTracker(near: 60, far: 120);
+  late final OpsLogStore _opsLog;
+  OpsIncident? _latestOpsBanner;
+  DateTime? _latestOpsBannerAt;
   final Map<String, Fix> _others = <String, Fix>{};
   String _status = 'Starting...';
   String? _connError;
@@ -166,6 +170,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     if (rid != null) TalkScreen._openRooms.add(rid);
     _isGroup = rid != null && Backend.isCircleRoom(rid);
     _groupName = widget.partnerLabel ?? 'Circle';
+    _opsLog = OpsLogStore(rid ?? 'manual');
+    _opsLog.load().then((_) {
+      if (mounted) _refresh();
+    });
     _shareLoc = Privacy.canShare(rid);
     if (_isGroup) _loadGroup(rid!);
     _wireRoom();
@@ -672,10 +680,28 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       _onMeet(e);
       return;
     }
+    if (e.topic == 'ops') {
+      _onOpsData(e);
+      return;
+    }
     if (e.topic == 'call') {
       final who = e.participant?.name ?? '';
       final text = utf8.decode(e.data, allowMalformed: true);
-      _alert('${who.isEmpty ? 'Someone' : who}: $text');
+      final displayWho = who.isEmpty ? 'Someone' : who;
+      _alert('$displayWho: $text');
+      if (Ecosystem.isOps) {
+        final inc = OpsIncident(
+          id: 'call-${DateTime.now().millisecondsSinceEpoch}-${e.participant?.identity ?? 'x'}',
+          kind: IncidentKind.call,
+          message: text,
+          byId: e.participant?.identity ?? '',
+          byName: displayWho,
+          role: OpsRole.volunteer,
+          zone: 'Field',
+          atMs: DateTime.now().millisecondsSinceEpoch,
+        );
+        _recordOpsIncident(inc, showBanner: true);
+      }
       return;
     }
     if (e.topic != null && e.topic != 'loc') return;
@@ -701,6 +727,112 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _onOpsData(DataReceivedEvent e) {
+    try {
+      final map = jsonDecode(utf8.decode(e.data)) as Map<String, dynamic>;
+      final inc = OpsIncident.fromJson(map);
+      if (inc == null) return;
+      final isStatusUpdate = map['update'] == true;
+      _recordOpsIncident(inc, showBanner: !isStatusUpdate);
+      if (!isStatusUpdate) {
+        _alert(
+          '${inc.isSos ? 'SOS · ' : ''}${inc.byName} (${inc.role.label}): ${inc.message}',
+        );
+      }
+    } catch (_) {
+      // Ignore malformed ops messages.
+    }
+  }
+
+  void _recordOpsIncident(OpsIncident inc, {required bool showBanner}) {
+    _opsLog.upsert(inc).then((_) {
+      if (!mounted) return;
+      if (showBanner) {
+        _latestOpsBanner = inc;
+        _latestOpsBannerAt = DateTime.now();
+      }
+      _refresh();
+    });
+  }
+
+  String _myOpsName() {
+    final name = _room.localParticipant?.name ?? '';
+    return name.trim().isEmpty ? 'Me' : name.trim();
+  }
+
+  Future<void> _publishOps(OpsIncident inc, {bool isUpdate = false}) async {
+    _recordOpsIncident(inc, showBanner: !isUpdate);
+    if (_room.connectionState != ConnectionState.connected) {
+      _snack('Saved locally (not connected yet).');
+      return;
+    }
+    try {
+      final body = inc.toJson();
+      if (isUpdate) body['update'] = true;
+      await _room.localParticipant?.publishData(
+        utf8.encode(jsonEncode(body)),
+        reliable: true,
+        topic: 'ops',
+      );
+    } catch (_) {
+      _snack('Saved locally; broadcast failed.');
+    }
+  }
+
+  Future<void> _sendOpsCheckIn(
+    OpsRole role,
+    String zone,
+    CrowdLevel crowd,
+  ) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final me = _me;
+    final inc = OpsIncident(
+      id: 'chk-$now-${_room.localParticipant?.identity ?? 'me'}',
+      kind: IncidentKind.checkin,
+      message: 'Checked in at $zone · Crowd ${crowd.label}',
+      byId: _room.localParticipant?.identity ?? 'me',
+      byName: _myOpsName(),
+      role: role,
+      zone: zone,
+      crowd: crowd,
+      lat: me?.lat,
+      lng: me?.lng,
+      atMs: now,
+    );
+    await _publishOps(inc);
+    _snack('Check-in broadcast: $zone (${crowd.label})');
+  }
+
+  Future<void> _sendOpsSos() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final me = _me;
+    final inc = OpsIncident(
+      id: 'sos-$now-${_room.localParticipant?.identity ?? 'me'}',
+      kind: IncidentKind.sos,
+      message: 'SOS — Immediate assistance needed',
+      byId: _room.localParticipant?.identity ?? 'me',
+      byName: _myOpsName(),
+      role: Ecosystem.opsRole.value,
+      zone: Ecosystem.opsZone.value,
+      crowd: Ecosystem.opsCrowd.value,
+      lat: me?.lat,
+      lng: me?.lng,
+      atMs: now,
+    );
+    await _publishOps(inc);
+    _snack('SOS sent to team!');
+  }
+
+  Future<void> _setIncidentStatus(
+    OpsIncident inc,
+    IncidentStatus status,
+  ) async {
+    final next = await _opsLog.updateStatus(inc.id, status, _myOpsName());
+    if (next == null) return;
+    await _publishOps(next, isUpdate: true);
+    _refresh();
+  }
+
   Future<void> _sendCall(String text) async {
     if (_room.connectionState != ConnectionState.connected) {
       _snack('Not connected. "$text" was not sent.');
@@ -709,6 +841,24 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     try {
       await _room.localParticipant
           ?.publishData(utf8.encode(text), reliable: true, topic: 'call');
+      if (Ecosystem.isOps) {
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final me = _me;
+        final inc = OpsIncident(
+          id: 'call-$now-${_room.localParticipant?.identity ?? 'me'}',
+          kind: IncidentKind.call,
+          message: text,
+          byId: _room.localParticipant?.identity ?? 'me',
+          byName: _myOpsName(),
+          role: Ecosystem.opsRole.value,
+          zone: Ecosystem.opsZone.value,
+          crowd: Ecosystem.opsCrowd.value,
+          lat: me?.lat,
+          lng: me?.lng,
+          atMs: now,
+        );
+        await _publishOps(inc);
+      }
       _snack('Sent: $text');
     } catch (e) {
       _snack('"$text" was not sent. Try again.');
@@ -2043,6 +2193,80 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 children: [
                   if (_connError != null) _banner(_connError!),
                   if (_locError != null) _banner(_locError!),
+                  if (_latestOpsBanner != null &&
+                      _latestOpsBannerAt != null &&
+                      DateTime.now().difference(_latestOpsBannerAt!).inSeconds <
+                          18)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: StampToast(
+                        label:
+                            '${_latestOpsBanner!.isSos ? 'SOS · ' : ''}${_latestOpsBanner!.byName}: ${_latestOpsBanner!.message}',
+                        icon: _latestOpsBanner!.isSos
+                            ? Icons.emergency_rounded
+                            : _latestOpsBanner!.kind == IncidentKind.checkin
+                                ? Icons.location_on_outlined
+                                : Icons.campaign_outlined,
+                        background: _latestOpsBanner!.isSos
+                            ? const Color(0xFFFDE4DB)
+                            : AppColors.greenSoft,
+                        foreground: _latestOpsBanner!.isSos
+                            ? AppColors.orangeDark
+                            : AppColors.green,
+                        onTap: () => showOpsIncidentSheet(
+                          context,
+                          store: _opsLog,
+                          onAck: (inc) =>
+                              _setIncidentStatus(inc, IncidentStatus.acked),
+                          onResolve: (inc) =>
+                              _setIncidentStatus(inc, IncidentStatus.resolved),
+                          onClearResolved: () {
+                            _opsLog.clearResolved().then((_) => _refresh());
+                          },
+                        ),
+                      ),
+                    ),
+                  if (Ecosystem.isOps)
+                    ValueListenableBuilder<OpsRole>(
+                      valueListenable: Ecosystem.opsRole,
+                      builder: (context, role, _) =>
+                          ValueListenableBuilder<String>(
+                        valueListenable: Ecosystem.opsZone,
+                        builder: (context, zone, _) =>
+                            ValueListenableBuilder<CrowdLevel>(
+                          valueListenable: Ecosystem.opsCrowd,
+                          builder: (context, crowd, _) => OpsControlStrip(
+                            role: role,
+                            zone: zone,
+                            crowd: crowd,
+                            openCount: _opsLog.openCount,
+                            hasSos: _opsLog.openSosCount > 0,
+                            onOpenCheckIn: () => showOpsCheckInSheet(
+                              context,
+                              onBroadcast: _sendOpsCheckIn,
+                            ),
+                            onOpenLog: () => showOpsIncidentSheet(
+                              context,
+                              store: _opsLog,
+                              onAck: (inc) => _setIncidentStatus(
+                                inc,
+                                IncidentStatus.acked,
+                              ),
+                              onResolve: (inc) => _setIncidentStatus(
+                                inc,
+                                IncidentStatus.resolved,
+                              ),
+                              onClearResolved: () {
+                                _opsLog
+                                    .clearResolved()
+                                    .then((_) => _refresh());
+                              },
+                            ),
+                            onSos: _sendOpsSos,
+                          ),
+                        ),
+                      ),
+                    ),
                   QuickCalls(onSend: _sendCall),
                   if (lowAccuracy != null)
                     _banner(

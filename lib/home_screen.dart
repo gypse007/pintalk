@@ -10,6 +10,7 @@ import 'setup_screen.dart';
 import 'push.dart';
 import 'talk_screen.dart';
 import 'theme.dart';
+import 'ui/tactile.dart';
 
 /// Your people: accepted connections to talk with, and waiting requests.
 class HomeScreen extends StatefulWidget {
@@ -753,13 +754,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    _tabChip(0, 'All'),
-                    _tabChip(1, 'People'),
-                    _tabChip(2, 'Groups'),
-                  ],
+                const SizedBox(height: 14),
+                LiquidSegmentBar(
+                  labels: const ['All', 'People', 'Groups'],
+                  selected: _tab,
+                  onSelected: (i) => setState(() => _tab = i),
                 ),
                 _sharingCard(roomsOn),
                 const SizedBox(height: 8),
