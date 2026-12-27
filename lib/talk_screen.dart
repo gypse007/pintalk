@@ -389,15 +389,23 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     var agreed = prefs.getBool('loc_disclosure_ok') ?? false;
     if (!agreed) {
-      agreed = await _showDisclosure();
-      if (agreed) await prefs.setBool('loc_disclosure_ok', true);
+      try {
+        agreed = await _showDisclosure();
+        if (agreed) await prefs.setBool('loc_disclosure_ok', true);
+      } catch (e) {
+        _note('Disclosure skipped due to UI error: $e');
+      }
     }
     var locationOk = false;
-    if (agreed) {
-      locationOk = await _askPermissions(prefs);
-      await _askBackgroundRun(prefs);
-    } else if (!await Permission.microphone.isGranted) {
-      await Permission.microphone.request();
+    try {
+      if (agreed) {
+        locationOk = await _askPermissions(prefs);
+        await _askBackgroundRun(prefs);
+      } else if (!await Permission.microphone.isGranted) {
+        await Permission.microphone.request();
+      }
+    } catch (e) {
+      _note('Permission prompt error: $e');
     }
     await _connect();
     await _startMic();
@@ -1213,11 +1221,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     for (final r in <Map<String, Object>>[..._circles, ..._people]) {
       if (r['id'] == id) label = r['name'] as String?;
     }
-    final nav = Navigator.of(context);
-    nav.popUntil((route) => route.isFirst);
-    // Let the old room close fully before the new one starts.
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    TalkScreen.open(nav, connectionId: id, label: label);
+    CallSessionHub.open(connectionId: id, label: label, from: 'island');
   }
 
   // ---------------------------------------------------------------- meet up

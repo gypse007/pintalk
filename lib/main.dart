@@ -61,15 +61,17 @@ class _PinTalkAppState extends State<PinTalkApp> {
                   valueListenable: CallSessionHub.minimized,
                   builder: (context, isMin, _) => Offstage(
                     offstage: isMin,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: TalkScreen(
-                        key: ValueKey('hosted_${call.connectionId}'),
-                        connectionId: call.connectionId,
-                        partnerLabel: call.label,
-                        openedFrom: call.from,
-                        tokenProvider: () => Backend.roomAccess(call.connectionId),
-                        hostedInBackground: true,
+                    child: Navigator(
+                      key: ValueKey('callnav_${call.connectionId}'),
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => TalkScreen(
+                          key: ValueKey('hosted_${call.connectionId}'),
+                          connectionId: call.connectionId,
+                          partnerLabel: call.label,
+                          openedFrom: call.from,
+                          tokenProvider: () => Backend.roomAccess(call.connectionId),
+                          hostedInBackground: true,
+                        ),
                       ),
                     ),
                   ),

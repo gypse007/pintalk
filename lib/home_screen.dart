@@ -490,7 +490,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return ValueListenableBuilder<HostedCall?>(
+      valueListenable: CallSessionHub.hosted,
+      builder: (context, call, _) => ValueListenableBuilder<bool>(
+        valueListenable: CallSessionHub.minimized,
+        builder: (context, isMin, _) => PopScope(
+          canPop: call == null || isMin,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && call != null && !isMin) {
+              CallSessionHub.minimize();
+            }
+          },
+          child: Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(child: _nav == 0 ? _circlesTab() : _meTab()),
       floatingActionButton: _nav == 0
@@ -533,6 +544,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
+    ),
+        ),
       ),
     );
   }
