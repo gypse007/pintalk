@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'digipin.dart';
 import 'ride.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
@@ -128,7 +129,7 @@ const List<String> kDefaultOpsZones = <String>[
   'Help Desk',
 ];
 
-enum IncidentKind { call, checkin, sos }
+enum IncidentKind { call, checkin, sos, lost }
 
 enum IncidentStatus { open, acked, resolved }
 
@@ -146,10 +147,13 @@ class OpsIncident {
     this.crowd,
     this.lat,
     this.lng,
+    String? digipin,
     this.status = IncidentStatus.open,
+    this.pendingSync = false,
     this.updatedBy,
     this.updatedAtMs,
-  });
+  }) : digipin = digipin ??
+            ((lat != null && lng != null) ? Digipin.encode(lat, lng) : null);
 
   final String id;
   final IncidentKind kind;
@@ -162,15 +166,19 @@ class OpsIncident {
   final CrowdLevel? crowd;
   final double? lat;
   final double? lng;
+  final String? digipin;
   final IncidentStatus status;
+  final bool pendingSync;
   final String? updatedBy;
   final int? updatedAtMs;
 
   bool get isSos => kind == IncidentKind.sos;
+  bool get isLost => kind == IncidentKind.lost;
   bool get isOpen => status != IncidentStatus.resolved;
 
   OpsIncident copyWith({
     IncidentStatus? status,
+    bool? pendingSync,
     String? updatedBy,
     int? updatedAtMs,
   }) {
@@ -186,10 +194,24 @@ class OpsIncident {
       crowd: crowd,
       lat: lat,
       lng: lng,
+      digipin: digipin,
       status: status ?? this.status,
+      pendingSync: pendingSync ?? this.pendingSync,
       updatedBy: updatedBy ?? this.updatedBy,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
+  }
+
+  /// Compact SMS fallback text with offline DIGIPIN for zero-data situations.
+  String smsText() {
+    final tag = isSos
+        ? 'SOS'
+        : isLost
+            ? 'LOST'
+            : kind.name.toUpperCase();
+    final pin = digipin != null ? ' | DIGIPIN: $digipin' : '';
+    final c = crowd != null ? ' | Crowd: ${crowd!.label}' : '';
+    return '$tag | $byName (${role.label}) | $zone$c$pin | $message';
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -204,7 +226,9 @@ class OpsIncident {
         if (crowd != null) 'crowd': crowd!.name,
         if (lat != null) 'lat': lat,
         if (lng != null) 'lng': lng,
+        if (digipin != null) 'pin': digipin,
         'status': status.name,
+        if (pendingSync) 'pending': true,
         if (updatedBy != null) 'uBy': updatedBy,
         if (updatedAtMs != null) 'uAt': updatedAtMs,
       };
@@ -234,7 +258,9 @@ class OpsIncident {
           : null,
       lat: map['lat'] is num ? (map['lat'] as num).toDouble() : null,
       lng: map['lng'] is num ? (map['lng'] as num).toDouble() : null,
+      digipin: map['pin'] is String ? map['pin'] as String : null,
       status: status,
+      pendingSync: map['pending'] == true,
       updatedBy: map['uBy'] is String ? map['uBy'] as String : null,
       updatedAtMs: map['uAt'] is num ? (map['uAt'] as num).toInt() : null,
     );
@@ -261,6 +287,22 @@ class OpsLogStore {
 
   int get openCount => entries.where((e) => e.isOpen).length;
   int get openSosCount => entries.where((e) => e.isSos && e.isOpen).length;
+  int get pendingCount => entries.where((e) => e.pendingSync).length;
+
+  /// Latest reported crowd level per zone, for the Live Zone Status Board.
+  Map<String, CrowdLevel> zoneSummary() {
+    final map = <String, CrowdLevel>{};
+    // Entries are sorted newest-first, so the first hit per zone wins.
+    for (final e in entries) {
+      if (e.crowd != null && !map.containsKey(e.zone)) {
+        map[e.zone] = e.crowd!;
+      }
+    }
+    return map;
+  }
+
+  List<OpsIncident> pendingEntries() =>
+      entries.where((e) => e.pendingSync).toList();
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -332,16 +374,18 @@ class OpsLogStore {
   /// Exportable plain-text/CSV-friendly log for debriefs & reporting.
   String exportText() {
     if (entries.isEmpty) return 'No incidents recorded.';
-    final buf = StringBuffer('Time,Kind,Status,Role,Zone,Crowd,By,Message,Coords\n');
+    final buf = StringBuffer(
+      'Time,Kind,Status,Delivery,Role,Zone,Crowd,DIGIPIN,By,Message,Coords\n',
+    );
     for (final e in entries) {
       final coords = (e.lat != null && e.lng != null)
           ? '${e.lat!.toStringAsFixed(5)},${e.lng!.toStringAsFixed(5)}'
           : '';
       buf.writeln(
         '${e.formattedTime()},${e.kind.name.toUpperCase()},'
-        '${e.status.name.toUpperCase()},${e.role.label},'
-        '"${e.zone}",${e.crowd?.label ?? ''},"${e.byName}",'
-        '"${e.message}","$coords"',
+        '${e.status.name.toUpperCase()},${e.pendingSync ? 'QUEUED' : 'SENT'},'
+        '${e.role.label},"${e.zone}",${e.crowd?.label ?? ''},'
+        '"${e.digipin ?? ''}","${e.byName}","${e.message}","$coords"',
       );
     }
     return buf.toString();
@@ -972,15 +1016,149 @@ Future<void> showOpsCheckInSheet(
   zoneCtrl.dispose();
 }
 
-/// Interactive live incident log sheet with filtering, Ack/Resolve, and export.
+/// Interactive bottom sheet to broadcast a Lost Person card with offline DIGIPIN.
+Future<void> showLostPersonSheet(
+  BuildContext context, {
+  required String defaultZone,
+  required void Function(String nameAge, String clothing, String zone) onSend,
+}) async {
+  final nameCtrl = TextEditingController();
+  final clothCtrl = TextEditingController();
+  final zoneCtrl = TextEditingController(text: defaultZone);
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.cream,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        14,
+        20,
+        MediaQuery.of(ctx).viewInsets.bottom +
+            MediaQuery.of(ctx).padding.bottom +
+            20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD6D0C4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Lost Person Alert',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: AppColors.orangeDark,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Sends to every volunteer with your current DIGIPIN. Closes for everyone when marked Found.',
+              style: TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nameCtrl,
+              decoration: InputDecoration(
+                labelText: 'Name & approximate age',
+                hintText: 'e.g. Boy, ~7 yrs (or Lakshmi, 68)',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: clothCtrl,
+              decoration: InputDecoration(
+                labelText: 'Clothing / identifying details',
+                hintText: 'e.g. Yellow shirt, blue cap, spectacles',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: zoneCtrl,
+              decoration: InputDecoration(
+                labelText: 'Last seen zone / ghat',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.campaign_rounded),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.orange,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                onPressed: () {
+                  final n = nameCtrl.text.trim().isEmpty
+                      ? 'Missing person'
+                      : nameCtrl.text.trim();
+                  final c = clothCtrl.text.trim();
+                  final z = zoneCtrl.text.trim().isEmpty
+                      ? defaultZone
+                      : zoneCtrl.text.trim();
+                  onSend(n, c, z);
+                  Navigator.of(ctx).pop();
+                },
+                label: const Text(
+                  'Alert All Volunteers',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  nameCtrl.dispose();
+  clothCtrl.dispose();
+  zoneCtrl.dispose();
+}
+
+/// Interactive live incident log sheet with Zone Status Board, Lost Person,
+/// filtering, Ack/Resolve/Found, SMS fallback, and CSV export.
 Future<void> showOpsIncidentSheet(
   BuildContext context, {
   required OpsLogStore store,
   required ValueChanged<OpsIncident> onAck,
   required ValueChanged<OpsIncident> onResolve,
   required VoidCallback onClearResolved,
+  VoidCallback? onNewLostPerson,
 }) async {
-  var filter = 0; // 0 All, 1 Open, 2 SOS
+  var filter = 0; // 0 All, 1 Open, 2 SOS/Lost
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -990,9 +1168,10 @@ Future<void> showOpsIncidentSheet(
     ),
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSheet) {
+        final zones = store.zoneSummary();
         final items = store.entries.where((e) {
           if (filter == 1) return e.isOpen;
-          if (filter == 2) return e.isSos;
+          if (filter == 2) return e.isSos || e.isLost;
           return true;
         }).toList();
 
@@ -1028,6 +1207,19 @@ Future<void> showOpsIncidentSheet(
                             ),
                           ),
                         ),
+                        if (onNewLostPerson != null)
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              onNewLostPerson();
+                            },
+                            icon: const Icon(Icons.person_search_rounded, size: 16),
+                            label: const Text('Lost', style: TextStyle(fontWeight: FontWeight.w800)),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.orangeDark,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
                         IconButton(
                           tooltip: 'Copy CSV log',
                           icon: const Icon(Icons.copy_all_rounded,
@@ -1056,12 +1248,46 @@ Future<void> showOpsIncidentSheet(
                           ),
                       ],
                     ),
+                    if (zones.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 28,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final entry in zones.entries)
+                              Container(
+                                margin: const EdgeInsets.only(right: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: entry.value.bg,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: entry.value.fg.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${entry.key} · ${entry.value.label}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: entry.value.fg,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     LiquidSegmentBar(
                       labels: [
                         'All (${store.entries.length})',
                         'Open (${store.openCount})',
-                        'SOS (${store.entries.where((e) => e.isSos).length})',
+                        'SOS/Lost (${store.entries.where((e) => e.isSos || e.isLost).length})',
                       ],
                       selected: filter,
                       onSelected: (i) => setSheet(() => filter = i),
@@ -1171,18 +1397,46 @@ Future<void> showOpsIncidentSheet(
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
-                                        e.status == IncidentStatus.open
-                                            ? 'OPEN'
-                                            : e.status == IncidentStatus.acked
-                                                ? 'ACK · ${e.updatedBy ?? ''}'
-                                                : 'RESOLVED',
+                                        e.pendingSync
+                                            ? 'QUEUED'
+                                            : e.status == IncidentStatus.open
+                                                ? 'OPEN'
+                                                : e.status == IncidentStatus.acked
+                                                    ? 'ACK · ${e.updatedBy ?? ''}'
+                                                    : e.isLost
+                                                        ? 'FOUND'
+                                                        : 'RESOLVED',
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w900,
-                                          color: accent,
+                                          color: e.pendingSync
+                                              ? AppColors.amberInk
+                                              : accent,
                                         ),
                                       ),
                                     ),
+                                    if (e.digipin != null) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.sand,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          e.digipin!,
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                     if (e.crowd != null) ...[
                                       const SizedBox(width: 6),
                                       Container(
@@ -1206,6 +1460,28 @@ Future<void> showOpsIncidentSheet(
                                       ),
                                     ],
                                     const Spacer(),
+                                    IconButton(
+                                      tooltip: 'Copy SMS fallback',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.sms_outlined,
+                                        size: 16,
+                                        color: AppColors.muted,
+                                      ),
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: e.smsText()),
+                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'SMS alert text with DIGIPIN copied.',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
                                     if (e.status == IncidentStatus.open)
                                       TextButton(
                                         onPressed: () {
@@ -1233,9 +1509,9 @@ Future<void> showOpsIncidentSheet(
                                           visualDensity: VisualDensity.compact,
                                           foregroundColor: AppColors.orangeDark,
                                         ),
-                                        child: const Text(
-                                          'Resolve',
-                                          style: TextStyle(
+                                        child: Text(
+                                          e.isLost ? 'Found' : 'Resolve',
+                                          style: const TextStyle(
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),

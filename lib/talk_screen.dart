@@ -763,22 +763,72 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _publishOps(OpsIncident inc, {bool isUpdate = false}) async {
-    _recordOpsIncident(inc, showBanner: !isUpdate);
     if (_room.connectionState != ConnectionState.connected) {
-      _snack('Saved locally (not connected yet).');
+      final queued = inc.copyWith(pendingSync: true);
+      _recordOpsIncident(queued, showBanner: !isUpdate);
+      _snack('Queued offline — will send when signal returns. Tap Log for SMS.');
       return;
     }
     try {
-      final body = inc.toJson();
+      final sent = inc.copyWith(pendingSync: false);
+      final body = sent.toJson();
       if (isUpdate) body['update'] = true;
       await _room.localParticipant?.publishData(
         utf8.encode(jsonEncode(body)),
         reliable: true,
         topic: 'ops',
       );
+      _recordOpsIncident(sent, showBanner: !isUpdate);
     } catch (_) {
-      _snack('Saved locally; broadcast failed.');
+      final queued = inc.copyWith(pendingSync: true);
+      _recordOpsIncident(queued, showBanner: !isUpdate);
+      _snack('Signal dropped — queued offline. Tap Log for SMS fallback.');
     }
+  }
+
+  Future<void> _flushOpsOutbox() async {
+    if (_room.connectionState != ConnectionState.connected) return;
+    final pending = _opsLog.pendingEntries();
+    if (pending.isEmpty) return;
+    for (final item in pending) {
+      try {
+        final sent = item.copyWith(pendingSync: false);
+        await _room.localParticipant?.publishData(
+          utf8.encode(jsonEncode(sent.toJson())),
+          reliable: true,
+          topic: 'ops',
+        );
+        await _opsLog.upsert(sent);
+      } catch (_) {
+        break;
+      }
+    }
+    if (mounted) _refresh();
+  }
+
+  Future<void> _sendLostPerson(
+    String nameAge,
+    String clothing,
+    String zone,
+  ) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final me = _me;
+    final desc = clothing.isEmpty ? nameAge : '$nameAge — $clothing';
+    final inc = OpsIncident(
+      id: 'lost-$now-${_room.localParticipant?.identity ?? 'me'}',
+      kind: IncidentKind.lost,
+      message: 'LOST PERSON: $desc',
+      byId: _room.localParticipant?.identity ?? 'me',
+      byName: _myOpsName(),
+      role: Ecosystem.opsRole.value,
+      zone: zone,
+      crowd: Ecosystem.opsCrowd.value,
+      lat: me?.lat,
+      lng: me?.lng,
+      atMs: now,
+    );
+    await _publishOps(inc);
+    _snack('Lost person alert sent${inc.digipin != null ? ' · ${inc.digipin}' : ''}');
   }
 
   Future<void> _sendOpsCheckIn(
@@ -1368,7 +1418,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       Duration(
         seconds: mode == Accuracy.precise ? 5 : (mode == Accuracy.balanced ? 8 : 20),
       ),
-      (_) => _sendFix(),
+      (_) {
+        _sendFix();
+        _flushOpsOutbox();
+      },
     );
     _refresh();
   }
@@ -2273,6 +2326,11 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                                     .clearResolved()
                                     .then((_) => _refresh());
                               },
+                              onNewLostPerson: () => showLostPersonSheet(
+                                context,
+                                defaultZone: Ecosystem.opsZone.value,
+                                onSend: _sendLostPerson,
+                              ),
                             ),
                             onSos: _sendOpsSos,
                           ),
