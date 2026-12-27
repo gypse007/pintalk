@@ -2453,15 +2453,64 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
           if (v == 'island') _toggleIsland();
         },
         itemBuilder: (_) => [
-          const PopupMenuItem(value: 'digipin', child: Text('Find DIGIPIN')),
-          const PopupMenuItem(value: 'zones', child: Text('Safe Zones (Geofences)')),
-          const PopupMenuItem(value: 'privacy', child: Text('Location sharing')),
-          if (_isGroup) const PopupMenuItem(value: 'members', child: Text('Members')),
-          const PopupMenuItem(value: 'diag', child: Text('Diagnostics')),
+          const PopupMenuItem(
+            value: 'digipin',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(Icons.grid_3x3_rounded, color: AppColors.green),
+              title: Text('Find DIGIPIN'),
+            ),
+          ),
+          const PopupMenuItem(
+            value: 'zones',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(Icons.radar_rounded, color: AppColors.green),
+              title: Text('Safe Zones'),
+            ),
+          ),
+          const PopupMenuItem(
+            value: 'privacy',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(Icons.location_on_outlined, color: AppColors.ink),
+              title: Text('Location sharing'),
+            ),
+          ),
+          if (_isGroup)
+            const PopupMenuItem(
+              value: 'members',
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(Icons.groups_2_outlined, color: AppColors.ink),
+                title: Text('Members & Audio'),
+              ),
+            ),
+          const PopupMenuItem(
+            value: 'diag',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: Icon(Icons.bug_report_outlined, color: AppColors.orange),
+              title: Text('Diagnostics'),
+            ),
+          ),
           if (widget.connectionId != null)
             PopupMenuItem(
               value: 'island',
-              child: Text(_islandOn ? 'Turn island off' : 'Turn island on'),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(
+                  _islandOn ? Icons.layers_clear_outlined : Icons.layers_outlined,
+                  color: AppColors.ink,
+                ),
+                title: Text(_islandOn ? 'Turn island off' : 'Turn island on'),
+              ),
             ),
         ],
       ),

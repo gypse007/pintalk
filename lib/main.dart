@@ -34,8 +34,43 @@ class PinTalkApp extends StatefulWidget {
   State<PinTalkApp> createState() => _PinTalkAppState();
 }
 
-class _PinTalkAppState extends State<PinTalkApp> {
+class _PinTalkAppState extends State<PinTalkApp> with WidgetsBindingObserver {
   late bool _showOnboarding = widget.showOnboarding;
+  String? _activeCallId;
+  GlobalKey<NavigatorState> _callNavKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (CallSessionHub.hosted.value != null && !CallSessionHub.minimized.value) {
+      final callNav = _callNavKey.currentState;
+      if (callNav != null && await callNav.maybePop()) {
+        return true;
+      }
+      CallSessionHub.minimize();
+      return true;
+    }
+    return false;
+  }
+
+  GlobalKey<NavigatorState> _navKeyFor(String connectionId) {
+    if (_activeCallId != connectionId) {
+      _activeCallId = connectionId;
+      _callNavKey = GlobalKey<NavigatorState>();
+    }
+    return _callNavKey;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,13 +91,17 @@ class _PinTalkAppState extends State<PinTalkApp> {
             ValueListenableBuilder<HostedCall?>(
               valueListenable: CallSessionHub.hosted,
               builder: (context, call, _) {
-                if (call == null) return const SizedBox.shrink();
+                if (call == null) {
+                  _activeCallId = null;
+                  return const SizedBox.shrink();
+                }
+                final callNavKey = _navKeyFor(call.connectionId);
                 return ValueListenableBuilder<bool>(
                   valueListenable: CallSessionHub.minimized,
                   builder: (context, isMin, _) => Offstage(
                     offstage: isMin,
                     child: Navigator(
-                      key: ValueKey('callnav_${call.connectionId}'),
+                      key: callNavKey,
                       onGenerateRoute: (_) => MaterialPageRoute<void>(
                         builder: (_) => TalkScreen(
                           key: ValueKey('hosted_${call.connectionId}'),
