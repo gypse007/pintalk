@@ -415,59 +415,82 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  /// Compact Uber-style one-line location sharing status strip.
+  /// Forest Teal Sharing Location hero card (matches reference image 6).
   Widget _sharingCard(int roomsOn) {
     final paused = Privacy.paused;
     final on = Privacy.master && !paused;
-    final label = paused
-        ? 'Location paused'
-        : (on
-            ? 'Sharing live · $roomsOn ${roomsOn == 1 ? 'room' : 'rooms'}'
-            : 'Location sharing off');
+    final title = paused
+        ? 'Sharing paused'
+        : (on ? 'Sharing Location' : 'Location sharing off');
+    final sub = on
+        ? 'Visible only to $roomsOn ${roomsOn == 1 ? 'chat or circle' : 'chats & circles'}'
+        : 'No one can see your location right now';
     return InkWell(
       onTap: _openPrivacy,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: on ? AppColors.greenSoft : AppColors.sand,
-          borderRadius: BorderRadius.circular(14),
+          color: on ? AppColors.green : AppColors.surfaceLow,
+          borderRadius: BorderRadius.circular(18),
+          border: on ? null : Border.all(color: AppColors.surfaceHigh),
         ),
         child: Row(
           children: [
             Container(
-              width: 8,
-              height: 8,
+              width: 36,
+              height: 36,
               decoration: BoxDecoration(
-                color: on ? AppColors.green : AppColors.muted,
+                color: on ? Colors.white.withValues(alpha: 0.16) : AppColors.surfaceHigh,
                 shape: BoxShape.circle,
               ),
+              child: Icon(
+                on ? Icons.location_on : Icons.location_off_outlined,
+                color: on ? Colors.white : AppColors.muted,
+                size: 20,
+              ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: on ? AppColors.green : AppColors.ink,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: on ? Colors.white : AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    sub,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: on ? Colors.white.withValues(alpha: 0.85) : AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: on ? Colors.white.withValues(alpha: 0.18) : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: on ? Colors.white.withValues(alpha: 0.35) : AppColors.surfaceHigh,
                 ),
               ),
-            ),
-            Text(
-              'Manage',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: on ? AppColors.green : AppColors.muted,
+              child: Text(
+                'Manage',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: on ? Colors.white : AppColors.ink,
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: on ? AppColors.green : AppColors.muted,
             ),
           ],
         ),

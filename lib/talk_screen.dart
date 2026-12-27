@@ -2630,8 +2630,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: AppColors.sand,
+          color: AppColors.surfaceLowest,
           borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.surfaceHigh),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2650,7 +2651,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
               ),
@@ -2672,6 +2673,11 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         onSelected: (v) {
           if (v == 'privacy') _openPrivacy();
           if (v == 'members') _showMembers();
+          if (v == 'fit') {
+            _follow = true;
+            _fitNow();
+            _refresh();
+          }
           if (v == 'digipin') {
             showDigipinLookupSheet(context).then((hit) {
               if (hit == null || !mounted) return;
@@ -2720,6 +2726,15 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 title: Text('Members & Audio'),
               ),
             ),
+          PopupMenuItem(
+            value: 'fit',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.center_focus_strong, color: AppColors.ink),
+              title: Text(_isGroup ? 'Show everyone' : 'Show both'),
+            ),
+          ),
           const PopupMenuItem(
             value: 'diag',
             child: ListTile(
@@ -3111,85 +3126,149 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               _offscreenArrow(entry.key, entry.value, me)!,
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _circleButton(
-                    widget.hostedInBackground
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.arrow_back,
-                    widget.hostedInBackground ? 'Minimize call' : 'Leave',
-                    () {
-                      if (widget.hostedInBackground) {
-                        CallSessionHub.minimize();
-                      } else {
-                        Navigator.of(context).pop();
-                      }
-                    },
+                  Row(
+                    children: [
+                      _circleButton(
+                        widget.hostedInBackground
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.arrow_back,
+                        widget.hostedInBackground ? 'Minimize call' : 'Leave',
+                        () {
+                          if (widget.hostedInBackground) {
+                            CallSessionHub.minimize();
+                          } else {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Container(
+                          height: 48,
+                          padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: const Color(0xFFE6E4DC)),
+                            boxShadow: const [
+                              BoxShadow(color: Color(0x1F1B1C19), blurRadius: 10, offset: Offset(0, 2)),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 9,
+                                height: 9,
+                                decoration: BoxDecoration(
+                                  color: _talking
+                                      ? AppColors.orange
+                                      : (other == null ? AppColors.outline : AppColors.green),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      partnerName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    Text(
+                                      _talking
+                                          ? 'Talking'
+                                          : (other != null ? 'Connected · Call Active' : _status),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: _talking ? AppColors.orange : AppColors.green,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (widget.hostedInBackground)
+                                Material(
+                                  color: const Color(0xFFB3261E),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: CallSessionHub.endCurrent,
+                                    child: const SizedBox(
+                                      width: 34,
+                                      height: 34,
+                                      child: Icon(Icons.call_end_rounded, color: Colors.white, size: 17),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _circleButton(Icons.directions, 'Navigate', _navigate),
+                      const SizedBox(width: 8),
+                      _menuButton(),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder<Ecosystem?>(
+                    valueListenable: Ecosystem.current,
+                    builder: (context, chosen, _) => Container(
+                      padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFE4E2DD)),
                         boxShadow: const [
-                          BoxShadow(color: Color(0x2E14201F), blurRadius: 8),
+                          BoxShadow(color: Color(0x161B1C19), blurRadius: 8, offset: Offset(0, 2)),
                         ],
                       ),
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: other == null
-                                  ? AppColors.muted
-                                  : AppColors.green,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              partnerName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
+                          for (final item in <(Ecosystem?, String)>[
+                            (null, 'Core'),
+                            (Ecosystem.ops, 'Operations'),
+                            (Ecosystem.ride, 'Ride'),
+                          ])
+                            GestureDetector(
+                              onTap: () => Ecosystem.choose(item.$1),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 140),
+                                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: chosen == item.$1 ? AppColors.greenSoft : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  item.$2,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: chosen == item.$1 ? AppColors.onGreenSoft : AppColors.muted,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  if (widget.hostedInBackground) ...[
-                    Material(
-                      color: const Color(0xFFB3261E),
-                      elevation: 3,
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'End call',
-                        iconSize: 21,
-                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                        onPressed: CallSessionHub.endCurrent,
-                        icon: const Icon(Icons.call_end_rounded, color: Colors.white),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  _menuButton(),
-                  const SizedBox(width: 8),
-                  _circleButton(Icons.center_focus_strong, _isGroup ? 'Show everyone' : 'Show both', () {
-                    _follow = true;
-                    _fitNow();
-                    _refresh();
-                  }),
                 ],
               ),
             ),
@@ -3710,24 +3789,42 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                       const SizedBox(width: 20),
                       SizedBox(
                         width: 64,
-                        child: (meet == null && _others.isEmpty)
-                            ? null
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _circleButton(
-                                      Icons.directions, 'Navigate', _navigate),
-                                  const SizedBox(height: 4),
-                                  const Text(
-                                    'Navigate',
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Material(
+                              color: _handsFree ? AppColors.greenSoft : Colors.white,
+                              elevation: 2,
+                              shape: CircleBorder(
+                                side: BorderSide(
+                                  color: _handsFree ? AppColors.green : AppColors.surfaceHigh,
+                                ),
                               ),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => _setHandsFree(!_handsFree),
+                                child: SizedBox(
+                                  width: 56,
+                                  height: 56,
+                                  child: Icon(
+                                    _handsFree ? Icons.headset_mic_rounded : Icons.headset_mic_outlined,
+                                    color: _handsFree ? AppColors.green : AppColors.ink,
+                                    size: 24,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _handsFree ? 'Open' : 'Hands-free',
+                              maxLines: 1,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
