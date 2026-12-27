@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import 'backend.dart';
+import 'call_session.dart';
 import 'ecosystem.dart';
 import 'new_circle_screen.dart';
+import 'onboarding_screen.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'setup_screen.dart';
@@ -24,9 +28,19 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic> get profile => widget.profile;
+  StreamSubscription<MissedCallNotice>? _missedSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _missedSub = Push.missed.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
+    _missedSub?.cancel();
     _query.dispose();
     super.dispose();
   }
@@ -107,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _talkGroup(String roomId, String name) {
+    Push.clearMissedFor(roomId);
     TalkScreen.open(Navigator.of(context), connectionId: roomId, label: name);
   }
 
@@ -175,6 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _talk(BuildContext context, String id, String name) {
+    Push.clearMissedFor(id);
     TalkScreen.open(Navigator.of(context), connectionId: id, label: name);
   }
 
@@ -487,24 +503,36 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Icon(Icons.add, size: 28),
             )
           : null,
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: _line)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 64,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _navItem(0, Icons.chat_bubble_outline, 'Circles'),
-                _navItem(1, Icons.person_outline, 'Me'),
-              ],
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ValueListenableBuilder<CallSessionInfo?>(
+            valueListenable: CallSessionHub.active,
+            builder: (context, info, _) {
+              if (info == null) return const SizedBox.shrink();
+              return MiniCallBar(info: info);
+            },
+          ),
+          Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: _line)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                height: 64,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _navItem(0, Icons.chat_bubble_outline, 'Circles'),
+                    _navItem(1, Icons.person_outline, 'Me'),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -565,6 +593,16 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 20),
         _meTile(Icons.location_on_outlined, 'Location sharing',
             'Who sees you, accuracy, pause', _openPrivacy),
+        _meTile(Icons.auto_awesome_outlined, 'Replay intro',
+            'View the 5-step quick tour', () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (ctx) => OnboardingScreen(
+                onFinished: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          );
+        }),
         _meTile(Icons.science_outlined, 'Manual test mode',
             'Connect with a hand-made token', () {
           Navigator.of(context).push(
@@ -684,9 +722,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 groups.where((r) => Privacy.roomOn(r.id)).length;
 
             return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 120),
               children: [
-                const EcosystemPicker(),
                 Row(
                   children: [
                     Expanded(
@@ -705,10 +742,14 @@ class _HomeScreenState extends State<HomeScreen> {
                               'Circles',
                               style: TextStyle(
                                 fontSize: 28,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                     ),
+                    if (!_searching) ...[
+                      const EcosystemPicker(),
+                      const SizedBox(width: 8),
+                    ],
                     Material(
                       color: AppColors.sand,
                       shape: const CircleBorder(),
@@ -719,15 +760,38 @@ class _HomeScreenState extends State<HomeScreen> {
                           if (!_searching) _query.clear();
                         }),
                         child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Icon(_searching ? Icons.close : Icons.search),
+                          width: 40,
+                          height: 40,
+                          child: Icon(
+                            _searching ? Icons.close : Icons.search,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                ValueListenableBuilder<MissedCallNotice?>(
+                  valueListenable: Push.latestMissed,
+                  builder: (context, notice, _) {
+                    if (notice == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: StampToast(
+                        label: 'Missed call from ${notice.callerName} · Tap to call back',
+                        icon: Icons.phone_missed_rounded,
+                        background: const Color(0xFFFDE4DB),
+                        foreground: AppColors.orangeDark,
+                        onTap: () => _talk(
+                          context,
+                          notice.connectionId,
+                          notice.callerName,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
                 LiquidSegmentBar(
                   labels: const ['All', 'People', 'Groups'],
                   selected: _tab,

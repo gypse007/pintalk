@@ -30,12 +30,23 @@ Future<void> pushBackgroundHandler(RemoteMessage message) async {
 class Push {
   static final StreamController<String> _declined =
       StreamController<String>.broadcast();
+  static final StreamController<MissedCallNotice> _missed =
+      StreamController<MissedCallNotice>.broadcast();
 
   /// Connection ids of calls that the other person declined.
   static Stream<String> get declined => _declined.stream;
 
+  /// Live stream of missed calls / unanswered rings so HomeScreen updates
+  /// immediately without restarting the app.
+  static Stream<MissedCallNotice> get missed => _missed.stream;
+
+  /// Most recent missed call notice seen in this session (for instant badge/banner).
+  static final ValueNotifier<MissedCallNotice?> latestMissed = ValueNotifier(null);
+
   static Map<String, dynamic>? _pendingAccept;
   static bool _started = false;
+  static String? _lastAcceptedCallId;
+  static String? _lastDeclinedCallId;
 
   static Future<void> handleData(Map<String, dynamic> data) async {
     final type = data['type']?.toString();
@@ -43,6 +54,18 @@ class Push {
       await _showIncomingCall(data);
     } else if (type == 'cancel') {
       await FlutterCallkitIncoming.endAllCalls();
+      final id = data['connectionId']?.toString() ?? '';
+      final who = data['callerName']?.toString() ?? 'Someone';
+      if (id.isNotEmpty) {
+        final notice = MissedCallNotice(
+          connectionId: id,
+          callerName: who,
+          at: DateTime.now(),
+        );
+        latestMissed.value = notice;
+        _missed.add(notice);
+        showBanner('Missed call from $who', onTap: () => openFromNudge(data));
+      }
     } else if (type == 'nudge') {
       // Foreground only: in the background the phone shows the notification itself.
       final who = data['callerName']?.toString() ?? 'Someone';
@@ -50,6 +73,9 @@ class Push {
     } else if (type == 'declined') {
       final id = data['connectionId']?.toString();
       if (id != null) _declined.add(id);
+    } else if (type == 'geofence') {
+      final msg = data['message']?.toString() ?? 'Geofence alert';
+      showBanner(msg, onTap: () => openFromNudge(data));
     }
   }
 
@@ -139,13 +165,49 @@ class Push {
         ? Map<String, dynamic>.from(event.body as Map)
         : <String, dynamic>{};
     final extra = Map<String, dynamic>.from((body['extra'] as Map?) ?? {});
+    final callId = body['id']?.toString() ?? '';
+    final connId = extra['connectionId']?.toString() ?? '';
+    final caller = extra['callerName']?.toString() ?? 'Someone';
+
     if (event.event == Event.actionCallAccept) {
+      _lastAcceptedCallId = callId;
+      if (latestMissed.value?.connectionId == connId) {
+        latestMissed.value = null;
+      }
       _pendingAccept = extra;
       flushPending();
       await FlutterCallkitIncoming.endAllCalls();
     } else if (event.event == Event.actionCallDecline) {
-      final id = extra['connectionId']?.toString() ?? '';
-      if (id.isNotEmpty && !Backend.isCircleRoom(id)) Backend.ring(id, 'decline');
+      _lastDeclinedCallId = callId;
+      if (connId.isNotEmpty && !Backend.isCircleRoom(connId)) {
+        Backend.ring(connId, 'decline');
+      }
+    } else if (event.event == Event.actionCallTimeout ||
+        (event.event == Event.actionCallEnded &&
+            callId != _lastAcceptedCallId &&
+            callId != _lastDeclinedCallId)) {
+      if (connId.isNotEmpty) {
+        final notice = MissedCallNotice(
+          connectionId: connId,
+          callerName: caller,
+          at: DateTime.now(),
+        );
+        latestMissed.value = notice;
+        _missed.add(notice);
+        showBanner(
+          'Missed call from $caller',
+          onTap: () => openFromNudge(<String, dynamic>{
+            'connectionId': connId,
+            'callerName': caller,
+          }),
+        );
+      }
+    }
+  }
+
+  static void clearMissedFor(String connectionId) {
+    if (latestMissed.value?.connectionId == connectionId) {
+      latestMissed.value = null;
     }
   }
 
@@ -288,6 +350,18 @@ class _PushBootState extends State<PushBoot> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+class MissedCallNotice {
+  const MissedCallNotice({
+    required this.connectionId,
+    required this.callerName,
+    required this.at,
+  });
+
+  final String connectionId;
+  final String callerName;
+  final DateTime at;
 }
 
 class _GreenBar extends StatefulWidget {

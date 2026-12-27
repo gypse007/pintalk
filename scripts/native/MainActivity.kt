@@ -149,15 +149,33 @@ class MainActivity : FlutterActivity() {
                     try {
                         val lat = call.argument<Double>("lat")!!
                         val lng = call.argument<Double>("lng")!!
-                        startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
-                            )
-                        )
+                        val originLat = call.argument<Double>("originLat")
+                        val originLng = call.argument<Double>("originLng")
+                        val waypoints = call.argument<List<String>>("waypoints")
+                        val uri = StringBuilder("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
+                        if (originLat != null && originLng != null) {
+                            uri.append("&origin=$originLat,$originLng")
+                        }
+                        if (!waypoints.isNullOrEmpty()) {
+                            uri.append("&waypoints=").append(Uri.encode(waypoints.joinToString("|")))
+                        }
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri.toString())))
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("navigate", e.toString(), null)
+                    }
+                }
+                "shareText" -> {
+                    try {
+                        val text = call.arguments as? String ?: ""
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        startActivity(Intent.createChooser(sendIntent, "Share via"))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("share", e.toString(), null)
                     }
                 }
                 "manufacturer" -> result.success(Build.MANUFACTURER ?: "")

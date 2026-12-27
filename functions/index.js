@@ -141,14 +141,9 @@ async function sendRing(request) {
     await ref.update({ ['lastRing.' + uid + '.' + kind]: Date.now() });
   }
 
-  // Remember it on the tile of each person who was rung. It is cleared when
-  // they open the room (see getRoomToken) or decline.
-  if (kind === 'call' || kind === 'nudge') {
-    const note = { by: uid, name: myName, at: Date.now(), kind };
-    const upd = {};
-    for (const other of others) upd['missed.' + other] = note;
-    await ref.update(upd);
-  } else if (kind === 'decline') {
+  // Send the push first, then record missed.<uid> only if at least one device
+  // received it (prevents phantom missed calls on undelivered tokens).
+  if (kind === 'decline') {
     await ref.update({ ['missed.' + uid]: admin.firestore.FieldValue.delete() });
   }
 
@@ -187,6 +182,7 @@ async function sendRing(request) {
 
   let total = 0;
   let sentOk = 0;
+  const deliveredTo = [];
   for (const other of others) {
     const dev = await db.collection('devices').doc(other).get();
     const tokens = dev.exists && Array.isArray(dev.data().tokens) ? dev.data().tokens : [];
@@ -194,6 +190,7 @@ async function sendRing(request) {
     total += tokens.length;
     const res = await admin.messaging().sendEachForMulticast({ tokens, ...message });
     sentOk += res.successCount;
+    if (res.successCount > 0) deliveredTo.push(other);
     const dead = [];
     res.responses.forEach((r, i) => {
       if (!r.success) {
@@ -210,6 +207,12 @@ async function sendRing(request) {
         tokens: admin.firestore.FieldValue.arrayRemove(...dead),
       });
     }
+  }
+  if ((kind === 'call' || kind === 'nudge') && deliveredTo.length > 0) {
+    const note = { by: uid, name: myName, at: Date.now(), kind };
+    const upd = {};
+    for (const other of deliveredTo) upd['missed.' + other] = note;
+    await ref.update(upd);
   }
   if (total === 0) return { sent: 0, reason: 'no-device' };
   console.log('ring', kind, 'sent', sentOk, 'of', total);

@@ -392,7 +392,8 @@ class OpsLogStore {
   }
 }
 
-/// Tactile mode picker shown on HomeScreen. Tapping the active card returns to Core.
+/// Tactile compact mode pill shown in the Home header.
+/// Replaces the bulky two-card demo switcher so Circles stays visual-first.
 class EcosystemPicker extends StatelessWidget {
   const EcosystemPicker({super.key});
 
@@ -400,207 +401,144 @@ class EcosystemPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<Ecosystem?>(
       valueListenable: Ecosystem.current,
-      builder: (context, chosen, _) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text(
-                  'MODE',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.9,
-                    color: AppColors.muted,
-                  ),
-                ),
-                const Spacer(),
-                if (chosen != null)
-                  TactilePress(
-                    onTap: () => Ecosystem.choose(null),
-                    child: const Text(
-                      'Back to Core',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.green,
-                      ),
-                    ),
-                  ),
-              ],
+      builder: (context, chosen, _) => TactilePress(
+        onTap: () => showModeSheet(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            color: chosen == null ? AppColors.sand : AppColors.greenSoft,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: chosen == null
+                  ? const Color(0xFFE3DED2)
+                  : AppColors.green.withValues(alpha: 0.3),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                for (var i = 0; i < Ecosystem.values.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: EcoCard(
-                      title: Ecosystem.values[i].title,
-                      subtitle: Ecosystem.values[i].who,
-                      icon: Ecosystem.values[i].icon,
-                      badge: 'FULL',
-                      selected: Ecosystem.values[i] == chosen,
-                      onTap: () => Ecosystem.choose(
-                        Ecosystem.values[i] == chosen
-                            ? null
-                            : Ecosystem.values[i],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (chosen == Ecosystem.ops) ...[
-              const SizedBox(height: 8),
-              ValueListenableBuilder<OpsRole>(
-                valueListenable: Ecosystem.opsRole,
-                builder: (context, role, _) =>
-                    ValueListenableBuilder<String>(
-                  valueListenable: Ecosystem.opsZone,
-                  builder: (context, zone, _) =>
-                      ValueListenableBuilder<CrowdLevel>(
-                    valueListenable: Ecosystem.opsCrowd,
-                    builder: (context, crowd, _) => TactilePress(
-                      onTap: () => showOpsCheckInSheet(
-                        context,
-                        onBroadcast: (_, __, ___) {},
-                        broadcastLabel: 'Save role & zone',
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFECE9E1)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(role.icon, size: 17, color: AppColors.green),
-                            const SizedBox(width: 7),
-                            Text(
-                              role.label,
-                              style: const TextStyle(
-                                color: AppColors.ink,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const Text(
-                              ' · ',
-                              style: TextStyle(color: AppColors.muted),
-                            ),
-                            Expanded(
-                              child: Text(
-                                zone,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.muted,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: crowd.bg,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Crowd: ${crowd.label}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: crowd.fg,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.tune_rounded,
-                              size: 16,
-                              color: AppColors.muted,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                chosen?.icon ?? Icons.radar_rounded,
+                size: 15,
+                color: chosen == null ? AppColors.ink : AppColors.green,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                chosen?.title ?? 'Core',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: chosen == null ? AppColors.ink : AppColors.green,
                 ),
               ),
-            ],
-            if (chosen == Ecosystem.ride) ...[
-              const SizedBox(height: 8),
-              ValueListenableBuilder<RideKind>(
-                valueListenable: RideKind.current,
-                builder: (context, kind, _) => TactilePress(
-                  onTap: () => showRideKindSheet(context),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFECE9E1)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(kind.icon, size: 17, color: AppColors.green),
-                        const SizedBox(width: 7),
-                        Text(
-                          kind.label,
-                          style: const TextStyle(
-                            color: AppColors.ink,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const Text(
-                          ' · ',
-                          style: TextStyle(color: AppColors.muted),
-                        ),
-                        Expanded(
-                          child: Text(
-                            kind.hint,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const Icon(
-                          Icons.tune_rounded,
-                          size: 16,
-                          color: AppColors.muted,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: chosen == null ? AppColors.muted : AppColors.green,
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Rich modal sheet to switch between Core, Operations, and Ride lenses.
+Future<void> showModeSheet(BuildContext context) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppColors.cream,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+        child: ValueListenableBuilder<Ecosystem?>(
+          valueListenable: Ecosystem.current,
+          builder: (ctx, chosen, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD6D0C4),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Choose PinTalk Lens',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Same voice & live pins — tailored controls for how you move.',
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+              const SizedBox(height: 14),
+              EcoCard(
+                title: 'Core',
+                subtitle: 'Minimal voice, live map & safe zones',
+                icon: Icons.radar_rounded,
+                selected: chosen == null,
+                onTap: () {
+                  Ecosystem.choose(null);
+                  Navigator.of(ctx).pop();
+                },
+              ),
+              const SizedBox(height: 8),
+              for (final e in Ecosystem.values) ...[
+                EcoCard(
+                  title: e.title,
+                  subtitle: e.who,
+                  icon: e.icon,
+                  selected: chosen == e,
+                  onTap: () {
+                    Ecosystem.choose(e);
+                    Navigator.of(ctx).pop();
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (chosen == Ecosystem.ops)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    showOpsCheckInSheet(
+                      context,
+                      onBroadcast: (_, __, ___) {},
+                      broadcastLabel: 'Save role & zone',
+                    );
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Configure Role & Zone'),
+                ),
+              if (chosen == Ecosystem.ride)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    showRideKindSheet(context);
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Choose Ride Style'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Tactile one-tap messages for the chosen ecosystem, shown inside a room.

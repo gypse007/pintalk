@@ -12,8 +12,12 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'call_session.dart';
+import 'digipin.dart';
+import 'digipin_ui.dart';
 import 'ecosystem.dart';
 import 'backend.dart';
+import 'geofence.dart';
 import 'meetup.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
@@ -45,7 +49,12 @@ class TalkScreen extends StatefulWidget {
     this.connectionId,
     this.ringOnStart = false,
     this.openedFrom = 'tap',
+    this.hostedInBackground = false,
   });
+
+  /// True when mounted inside the persistent root CallHost so pressing Back
+  /// minimizes the call into the background instead of popping/disconnecting.
+  final bool hostedInBackground;
 
   /// Rooms that already have a screen open, so a second one is never stacked
   /// (two screens with the same user kick each other off the server).
@@ -55,25 +64,19 @@ class TalkScreen extends StatefulWidget {
   /// a screen that is closing cannot switch them off under a newer one.
   static Object? _owner;
 
-  /// Opens a room. Does nothing if that room is already open.
-  /// Opening a room never rings: use the ring button for that.
+  /// Opens a room. When [connectionId] is provided, mounts inside [CallSessionHub]
+  /// so pressing Back keeps the call alive in the background.
   static void open(
     NavigatorState nav, {
     required String connectionId,
     String? label,
     String from = 'tap',
   }) {
-    if (_openRooms.contains(connectionId)) return;
-    _openRooms.add(connectionId);
-    nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => TalkScreen(
-          partnerLabel: label,
-          connectionId: connectionId,
-          openedFrom: from,
-          tokenProvider: () => Backend.roomAccess(connectionId),
-        ),
-      ),
+    Push.clearMissedFor(connectionId);
+    CallSessionHub.open(
+      connectionId: connectionId,
+      label: label,
+      from: from,
     );
   }
 
@@ -121,7 +124,13 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   final ArrivalTracker _nearPerson = ArrivalTracker();
   final ArrivalTracker _nearMeet = ArrivalTracker(near: 60, far: 120);
   late final OpsLogStore _opsLog;
+  late final GeofenceStore _geofences;
+  final GeofenceEngine _geoEngine = GeofenceEngine();
   final RideTracker _ride = RideTracker();
+  final Set<String> _mutedIds = <String>{};
+  String? _soloId;
+  bool _sheetExpanded = false;
+  ({String id, String label, LatLng point})? _navTarget;
   OpsIncident? _latestOpsBanner;
   DateTime? _latestOpsBannerAt;
   final Map<String, Fix> _others = <String, Fix>{};
@@ -176,6 +185,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _opsLog.load().then((_) {
       if (mounted) _refresh();
     });
+    _geofences = GeofenceStore(rid ?? 'manual');
+    _geofences.load().then((_) {
+      if (mounted) _refresh();
+    });
     _shareLoc = Privacy.canShare(rid);
     if (_isGroup) _loadGroup(rid!);
     _wireRoom();
@@ -188,6 +201,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     if (rid != null) _startIsland();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       _voiceWatch();
+      _syncCallHub();
       _refresh();
       _pushIsland();
     });
@@ -221,7 +235,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   void dispose() {
     _leaving = true;
     final openId = widget.connectionId;
-    if (openId != null) TalkScreen._openRooms.remove(openId);
+    if (openId != null) {
+      TalkScreen._openRooms.remove(openId);
+      CallSessionHub.clearIfMatches(openId);
+    }
     _declineSub?.cancel();
     final id = widget.connectionId;
     if (id != null && _ringStartedAt != null && !_answered) {
@@ -263,6 +280,80 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
   void _refresh() {
     if (mounted) setState(() {});
+  }
+
+  void _syncCallHub() {
+    final rid = widget.connectionId;
+    if (rid == null || _leaving) return;
+    String? speaker;
+    for (final p in _room.remoteParticipants.values) {
+      if (p.isSpeaking) {
+        speaker = p.name.isNotEmpty ? p.name : p.identity;
+        break;
+      }
+    }
+    CallSessionHub.active.value = CallSessionInfo(
+      connectionId: rid,
+      label: _isGroup ? _groupName : (widget.partnerLabel ?? 'Room'),
+      isGroup: _isGroup,
+      talking: _talking,
+      mutedCount: _mutedIds.length,
+      speakerName: speaker,
+      soloName: _soloId == null ? null : _nameOf(_soloId!),
+      onResume: CallSessionHub.resume,
+      onToggleTalk: () {
+        if (!_handsFree) _talk(!_talking);
+      },
+      onEnd: () => CallSessionHub.endCurrent(),
+    );
+  }
+
+  void _toggleMuteMember(String identity) {
+    if (_soloId == identity) _soloId = null;
+    if (_mutedIds.contains(identity)) {
+      _mutedIds.remove(identity);
+    } else {
+      _mutedIds.add(identity);
+    }
+    _applyAudioMix();
+    _syncCallHub();
+    _refresh();
+  }
+
+  void _toggleSoloMember(String identity) {
+    _soloId = _soloId == identity ? null : identity;
+    if (_soloId != null) {
+      _mutedIds.remove(_soloId);
+    }
+    _applyAudioMix();
+    _syncCallHub();
+    _refresh();
+  }
+
+  void _clearSolo() {
+    _soloId = null;
+    _applyAudioMix();
+    _syncCallHub();
+    _refresh();
+  }
+
+  void _applyAudioMix() {
+    for (final p in _room.remoteParticipants.values) {
+      final muted = _soloId != null
+          ? p.identity != _soloId
+          : _mutedIds.contains(p.identity);
+      for (final pub in p.audioTrackPublications) {
+        try {
+          if (muted) {
+            pub.unsubscribe();
+          } else {
+            pub.subscribe();
+          }
+        } catch (_) {
+          // Fallback: ignore if track state is transitioning.
+        }
+      }
+    }
   }
 
   String _two(int n) => n.toString().padLeft(2, '0');
@@ -1216,6 +1307,39 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         _nearMeet.update('me', _metres(me.point, meet))) {
       _alert('You reached the meet point');
     }
+    _checkGeofences();
+  }
+
+  void _checkGeofences() {
+    if (_geofences.zones.isEmpty) return;
+    final me = _me;
+    if (me != null) {
+      final alerts = _geoEngine.evaluate(
+        memberId: 'me',
+        memberName: 'You',
+        lat: me.lat,
+        lng: me.lng,
+        accuracyMeters: me.accuracy,
+        zones: _geofences.zones,
+      );
+      for (final a in alerts) {
+        _alert(a.message);
+      }
+    }
+    for (final entry in _others.entries) {
+      final f = entry.value;
+      final alerts = _geoEngine.evaluate(
+        memberId: entry.key,
+        memberName: _nameOf(entry.key),
+        lat: f.lat,
+        lng: f.lng,
+        accuracyMeters: f.accuracy,
+        zones: _geofences.zones,
+      );
+      for (final a in alerts) {
+        _alert(a.message);
+      }
+    }
   }
 
   /// A message on screen when the app is open, otherwise a notification.
@@ -1230,67 +1354,429 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _navigateTo(LatLng p) async {
+  Future<void> _navigateTo(LatLng p, {List<LatLng> waypoints = const []}) async {
     try {
-      await _native.invokeMethod<void>(
-          'navigate', <String, double>{'lat': p.latitude, 'lng': p.longitude});
+      final me = _me;
+      final args = <String, Object>{
+        'lat': p.latitude,
+        'lng': p.longitude,
+        if (me != null) 'originLat': me.lat,
+        if (me != null) 'originLng': me.lng,
+        if (waypoints.isNotEmpty)
+          'waypoints': [
+            for (final w in waypoints.take(8))
+              '${w.latitude},${w.longitude}',
+          ],
+      };
+      await _native.invokeMethod<void>('navigate', args);
     } catch (_) {
       _snack('Could not open a maps app.');
     }
   }
 
-  /// Goes to the meet point if there is one, else to a person.
+  void _startInAppNav(String id, String label, LatLng point) {
+    setState(() {
+      _navTarget = (id: id, label: label, point: point);
+      _follow = false;
+    });
+    final me = _me;
+    if (me != null && _mapReady) {
+      try {
+        _map.fitCamera(
+          CameraFit.coordinates(
+            coordinates: [me.point, point],
+            padding: const EdgeInsets.fromLTRB(56, 120, 56, 260),
+            maxZoom: 17,
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Opens navigation options: in-app bearing guide, Google Maps to meet point
+  /// or person, or multi-stop route for groups.
   void _navigate() {
     final meet = _meetPoint;
-    if (meet != null) {
-      _navigateTo(meet);
-    } else if (_others.length == 1) {
-      _navigateTo(_others.values.first.point);
-    } else {
-      showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: AppColors.cream,
-        builder: (ctx) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final e in _others.entries)
-                ListTile(
-                  leading: const Icon(Icons.directions),
-                  title: Text('Navigate to ${_nameOf(e.key)}'),
-                  onTap: () {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 6, 20, 8),
+              child: Text(
+                'Navigate',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            if (meet != null) ...[
+              ListTile(
+                leading: const Icon(Icons.explore_rounded, color: AppColors.green),
+                title: const Text('Guide to Meet Point (In-App)'),
+                subtitle: Text(Digipin.encode(meet.latitude, meet.longitude) ?? ''),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _startInAppNav('meet', 'Meet Point', meet);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.directions, color: AppColors.orange),
+                title: const Text('Open Meet Point in Google Maps'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _navigateTo(meet);
+                },
+              ),
+            ],
+            for (final e in _others.entries)
+              ListTile(
+                leading: const Icon(Icons.person_pin_circle_rounded, color: AppColors.green),
+                title: Text(_nameOf(e.key)),
+                subtitle: Text(
+                  _me == null
+                      ? (Digipin.encode(e.value.lat, e.value.lng) ?? 'Live pin')
+                      : '${_distanceText(_metres(_me!.point, e.value.point))} · ${Digipin.encode(e.value.lat, e.value.lng) ?? ''}',
+                ),
+                trailing: IconButton(
+                  tooltip: 'Google Maps',
+                  icon: const Icon(Icons.open_in_new_rounded, size: 19),
+                  onPressed: () {
                     Navigator.of(ctx).pop();
                     _navigateTo(e.value.point);
                   },
                 ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _startInAppNav(e.key, _nameOf(e.key), e.value.point);
+                },
+              ),
+            if (_others.length > 1)
+              ListTile(
+                leading: const Icon(Icons.route_rounded, color: AppColors.ink),
+                title: const Text('Google Maps Multi-Stop (All Live)'),
+                subtitle: Text('Route via ${_others.length} people'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  final pts = _others.values.map((f) => f.point).toList();
+                  final dest = meet ?? pts.last;
+                  final stops = meet != null ? pts : pts.sublist(0, pts.length - 1);
+                  _navigateTo(dest, waypoints: stops);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Long-press on the map: set a Meet Point or create a Safe Zone (geofence).
+  Future<void> _confirmMeet(LatLng p) async {
+    final pin = Digipin.encode(p.latitude, p.longitude);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (pin != null) ...[
+                DigipinChip(
+                  code: pin,
+                  label: 'Pin',
+                  onNavigate: () {
+                    Navigator.of(ctx).pop();
+                    _startInAppNav('pin', pin, p);
+                  },
+                  onShare: () => _shareText('PinTalk location: DIGIPIN $pin'),
+                ),
+                const SizedBox(height: 10),
+              ],
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_on, color: AppColors.orange),
+                title: const Text('Set Meet Point for everyone'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _setMeet(p);
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.radar_rounded, color: AppColors.green),
+                title: const Text('Create Safe Zone (Geofence)'),
+                subtitle: const Text('Alert when someone enters or leaves'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _createSafeZone(p);
+                },
+              ),
             ],
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  Future<void> _createSafeZone(LatLng p) async {
+    final nameCtrl = TextEditingController(text: 'Safe Zone ${_geofences.zones.length + 1}');
+    double radius = 250;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('New Safe Zone'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Zone name'),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Radius: ${radius >= 1000 ? '${(radius / 1000).toStringAsFixed(1)} km' : '${radius.round()} m'}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final r in <double>[100, 250, 500, 1000])
+                    ChoiceChip(
+                      label: Text(r >= 1000 ? '1 km' : '${r.round()} m'),
+                      selected: radius == r,
+                      onSelected: (_) => setState(() => radius = r),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+              onPressed: () async {
+                final zone = SafeZone(
+                  id: 'z_${DateTime.now().millisecondsSinceEpoch}',
+                  name: nameCtrl.text.trim().isEmpty
+                      ? 'Safe Zone'
+                      : nameCtrl.text.trim(),
+                  lat: p.latitude,
+                  lng: p.longitude,
+                  radiusMeters: radius,
+                  by: _myOpsName(),
+                  createdAtMs: DateTime.now().millisecondsSinceEpoch,
+                );
+                await _geofences.upsert(zone);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                _snack('Safe Zone "${zone.name}" active (${radius.round()} m)');
+                _refresh();
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+  }
+
+  Future<void> _shareText(String text) async {
+    try {
+      await _native.invokeMethod<void>('shareText', text);
+    } catch (_) {
+      Clipboard.setData(ClipboardData(text: text));
+      _snack('Copied to clipboard');
     }
   }
 
-  /// A long-press on the map: ask before moving everyone's meet point.
-  Future<void> _confirmMeet(LatLng p) async {
-    final yes = await showDialog<bool>(
+  void _showSafeZonesSheet() {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Meet here?'),
-        content: const Text('Everyone in this room will see this point.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Safe Zones (Geofences)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Long-press anywhere on the map to add a Safe Zone. Alerts trigger when someone enters or exits.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                ),
+                const SizedBox(height: 12),
+                if (_geofences.zones.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text('No safe zones yet.', style: TextStyle(color: AppColors.muted)),
+                  ),
+                for (final z in _geofences.zones)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.radar_rounded, color: AppColors.green),
+                    title: Text(z.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${z.radiusMeters.round()} m radius'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: AppColors.orangeDark),
+                      onPressed: () async {
+                        _geoEngine.forgetZone(z.id);
+                        await _geofences.remove(z.id);
+                        setState(() {});
+                        _refresh();
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Set meet point'),
-          ),
-        ],
+        ),
       ),
     );
-    if (yes == true && mounted) await _setMeet(p);
+  }
+
+  /// Opens an interactive action card when tapping a friend's map avatar or chip.
+  void _showPersonSheet(String identity) {
+    final fix = _others[identity];
+    final me = _me;
+    final name = _nameOf(identity);
+    final isMuted = _mutedIds.contains(identity);
+    final isSolo = _soloId == identity;
+    final pin = fix != null ? Digipin.encode(fix.lat, fix.lng) : null;
+    final dist = (me != null && fix != null)
+        ? '${_distanceText(_metres(me.point, fix.point))} · ${_compass(Geolocator.bearingBetween(me.lat, me.lng, fix.lat, fix.lng))}'
+        : null;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: isSolo ? AppColors.orange : AppColors.green,
+                    child: Text(
+                      _initials(name),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          dist ?? (fix != null ? 'Live pin' : 'Location hidden'),
+                          style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (pin != null) ...[
+                const SizedBox(height: 12),
+                DigipinChip(
+                  code: pin,
+                  label: 'DIGIPIN',
+                  onShare: () => _shareText('$name on PinTalk · DIGIPIN: $pin'),
+                  onNavigate: () {
+                    Navigator.of(ctx).pop();
+                    _startInAppNav(identity, name, fix!.point);
+                  },
+                ),
+              ],
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (fix != null)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+                      icon: const Icon(Icons.explore_rounded, size: 18),
+                      label: const Text('Guide In-App'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _startInAppNav(identity, name, fix.point);
+                      },
+                    ),
+                  if (fix != null)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.directions, size: 18),
+                      label: const Text('Google Maps'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _navigateTo(fix.point);
+                      },
+                    ),
+                  OutlinedButton.icon(
+                    icon: Icon(isMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded, size: 18),
+                    label: Text(isMuted ? 'Unmute' : 'Mute'),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _toggleMuteMember(identity);
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: Icon(isSolo ? Icons.hearing_disabled_rounded : Icons.graphic_eq_rounded, size: 18),
+                    label: Text(isSolo ? 'End Isolate' : 'Voice Isolate'),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _toggleSoloMember(identity);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _meetMenu() {
@@ -1906,10 +2392,19 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
         onSelected: (v) {
           if (v == 'privacy') _openPrivacy();
           if (v == 'members') _showMembers();
+          if (v == 'digipin') {
+            showDigipinLookupSheet(context).then((hit) {
+              if (hit == null || !mounted) return;
+              _startInAppNav('digipin', hit.code, hit.point);
+            });
+          }
+          if (v == 'zones') _showSafeZonesSheet();
           if (v == 'diag') _showDiagnostics();
           if (v == 'island') _toggleIsland();
         },
         itemBuilder: (_) => [
+          const PopupMenuItem(value: 'digipin', child: Text('Find DIGIPIN')),
+          const PopupMenuItem(value: 'zones', child: Text('Safe Zones (Geofences)')),
           const PopupMenuItem(value: 'privacy', child: Text('Location sharing')),
           if (_isGroup) const PopupMenuItem(value: 'members', child: Text('Members')),
           const PopupMenuItem(value: 'diag', child: Text('Diagnostics')),
@@ -2046,6 +2541,16 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             '${other != null ? '  |  Partner: +/- ${other.accuracy.round()} m' : ''}';
 
     final circles = <CircleMarker>[
+      for (final z in _geofences.zones)
+        if (z.enabled)
+          CircleMarker(
+            point: LatLng(z.lat, z.lng),
+            radius: z.radiusMeters,
+            useRadiusInMeter: true,
+            color: const Color(0x180B6B5D),
+            borderColor: const Color(0x990B6B5D),
+            borderStrokeWidth: 2,
+          ),
       if (me != null && me.accuracy > 8)
         CircleMarker(
           point: me.point,
@@ -2087,25 +2592,57 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       for (final entry in _others.entries)
         Marker(
           point: entry.value.point,
-          width: 52,
-          height: 52,
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.green,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: const [
-                BoxShadow(color: Color(0x4D14201F), blurRadius: 8),
+          width: 56,
+          height: 56,
+          child: GestureDetector(
+            onTap: () => _showPersonSheet(entry.key),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _soloId == entry.key
+                        ? AppColors.orange
+                        : (_mutedIds.contains(entry.key)
+                            ? AppColors.muted
+                            : AppColors.green),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 3),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x4D14201F), blurRadius: 8),
+                    ],
+                  ),
+                  child: Text(
+                    _initials(_nameOf(entry.key)),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+                if (_mutedIds.contains(entry.key))
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.volume_off_rounded,
+                        size: 13,
+                        color: AppColors.orangeDark,
+                      ),
+                    ),
+                  ),
               ],
-            ),
-            child: Text(
-              _initials(_nameOf(entry.key)),
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
             ),
           ),
         ),
@@ -2137,8 +2674,26 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
 
     final double? lowAccuracy =
         (me != null && me.accuracy > 100) ? me.accuracy : null;
+    final activeNav = _navTarget;
+    final navPolylines = (me != null && activeNav != null)
+        ? <Polyline>[
+            Polyline(
+              points: [me.point, activeNav.point],
+              color: AppColors.orange,
+              strokeWidth: 4,
+              pattern: const StrokePattern.dotted(),
+            ),
+          ]
+        : const <Polyline>[];
 
-    return Scaffold(
+    return PopScope(
+      canPop: !widget.hostedInBackground,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && widget.hostedInBackground) {
+          CallSessionHub.minimize();
+        }
+      },
+      child: Scaffold(
       body: Stack(
         children: [
           Positioned.fill(
@@ -2165,6 +2720,8 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                   userAgentPackageName: 'app.circles.talkloc',
                 ),
                 CircleLayer(circles: circles),
+                if (navPolylines.isNotEmpty)
+                  PolylineLayer(polylines: navPolylines),
                 MarkerLayer(markers: markers),
                 RichAttributionWidget(
                   attributions: [
@@ -2182,9 +2739,19 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Row(
                 children: [
-                  _circleButton(Icons.arrow_back, 'Leave', () {
-                    Navigator.of(context).pop();
-                  }),
+                  _circleButton(
+                    widget.hostedInBackground
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.arrow_back,
+                    widget.hostedInBackground ? 'Minimize call' : 'Leave',
+                    () {
+                      if (widget.hostedInBackground) {
+                        CallSessionHub.minimize();
+                      } else {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Container(
@@ -2226,6 +2793,21 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (widget.hostedInBackground) ...[
+                    Material(
+                      color: const Color(0xFFB3261E),
+                      elevation: 3,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        tooltip: 'End call',
+                        iconSize: 21,
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                        onPressed: CallSessionHub.endCurrent,
+                        icon: const Icon(Icons.call_end_rounded, color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   _menuButton(),
                   const SizedBox(width: 8),
                   _circleButton(Icons.center_focus_strong, _isGroup ? 'Show everyone' : 'Show both', () {
@@ -2242,9 +2824,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             child: Container(
               padding: EdgeInsets.fromLTRB(
                 20,
-                16,
+                10,
                 20,
-                MediaQuery.of(context).padding.bottom + 20,
+                MediaQuery.of(context).padding.bottom + 14,
               ),
               decoration: const BoxDecoration(
                 color: AppColors.cream,
@@ -2256,6 +2838,119 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _sheetExpanded = !_sheetExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFD6D0C4),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  activeNav != null && me != null
+                                      ? 'Guiding to ${activeNav.label} · ${_distanceText(_metres(me.point, activeNav.point))} ${_compass(Geolocator.bearingBetween(me.lat, me.lng, activeNav.point.latitude, activeNav.point.longitude))}'
+                                      : statusLine,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              if (activeNav != null)
+                                TextButton(
+                                  onPressed: () => setState(() => _navTarget = null),
+                                  child: const Text('Clear'),
+                                ),
+                              Icon(
+                                _sheetExpanded
+                                    ? Icons.expand_more_rounded
+                                    : Icons.expand_less_rounded,
+                                color: AppColors.muted,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_soloId != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: StampToast(
+                        label: 'Voice isolated: ${_nameOf(_soloId!)} · Tap to hear all',
+                        icon: Icons.graphic_eq_rounded,
+                        background: AppColors.greenSoft,
+                        foreground: AppColors.green,
+                        onTap: _clearSolo,
+                      ),
+                    ),
+                  if (_sheetExpanded && _others.isNotEmpty)
+                    SizedBox(
+                      height: 44,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _others.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) {
+                          final id = _others.keys.elementAt(i);
+                          final muted = _mutedIds.contains(id);
+                          final solo = _soloId == id;
+                          return TactilePress(
+                            onTap: () => _showPersonSheet(id),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: BoxDecoration(
+                                color: solo
+                                    ? AppColors.orange
+                                    : (muted ? AppColors.sand : AppColors.greenSoft),
+                                borderRadius: BorderRadius.circular(22),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    muted
+                                        ? Icons.volume_off_rounded
+                                        : (solo
+                                            ? Icons.graphic_eq_rounded
+                                            : Icons.person_rounded),
+                                    size: 16,
+                                    color: solo
+                                        ? Colors.white
+                                        : (muted ? AppColors.muted : AppColors.green),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _nameOf(id),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: solo
+                                          ? Colors.white
+                                          : (muted ? AppColors.muted : AppColors.green),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   if (_connError != null) _banner(_connError!),
                   if (_locError != null) _banner(_locError!),
                   if (_latestOpsBanner != null &&
@@ -2383,34 +3078,48 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         },
                       ),
                     ),
-                  QuickCalls(onSend: _sendCall),
-                  if (lowAccuracy != null)
-                    _banner(
-                      'Your GPS is only accurate to about '
-                      '${lowAccuracy.round()} m, so your pin may be off. '
-                      'Go outdoors for a clear sky view, and in the app '
-                      'settings turn on "Use precise location".',
-                      actionLabel: 'Open app settings',
-                      onAction: () => openAppSettings(),
-                    ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      statusLine,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
+                  if (_sheetExpanded) ...[
+                    QuickCalls(onSend: _sendCall),
+                    if (lowAccuracy != null)
+                      _banner(
+                        'Your GPS is only accurate to about '
+                        '${lowAccuracy.round()} m, so your pin may be off. '
+                        'Go outdoors for a clear sky view, and in the app '
+                        'settings turn on "Use precise location".',
+                        actionLabel: 'Open app settings',
+                        onAction: () => openAppSettings(),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        statusLine,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
                       ),
                     ),
-                  ),
-                  if (gpsLine.isNotEmpty)
+                    if (gpsLine.isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            gpsLine,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                      ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
-                          gpsLine,
+                          meetLine,
                           style: const TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
@@ -2418,58 +3127,61 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        meetLine,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
+                    if (me != null && Digipin.encode(me.lat, me.lng) != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: DigipinChip(
+                            code: Digipin.encode(me.lat, me.lng)!,
+                            label: 'Me',
+                            compact: true,
+                            onShare: () => _shareText(
+                              'My live PinTalk location · DIGIPIN: ${Digipin.encode(me.lat, me.lng)}',
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_isGroup)
-                    Row(
-                      children: [
-                        _tile('In room', '$liveCount'),
-                        const SizedBox(width: 8),
-                        _tile('Nearest', _nearestText(me)),
-                        const SizedBox(width: 8),
-                        _tile('Sharing', '${_others.length}'),
-                      ],
-                    )
-                  else
-                    Row(
-                      children: [
-                        _tile('Distance', distance),
-                        const SizedBox(width: 8),
-                        _tile('Direction', direction),
-                        const SizedBox(width: 8),
-                        _tile('Updated', updated),
-                      ],
-                    ),
-                  const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      FilterChip(
-                        label: const Text('Share my location'),
-                        selected: _shareLoc,
-                        onSelected: _setShare,
+                    const SizedBox(height: 12),
+                    if (_isGroup)
+                      Row(
+                        children: [
+                          _tile('In room', '$liveCount'),
+                          const SizedBox(width: 8),
+                          _tile('Nearest', _nearestText(me)),
+                          const SizedBox(width: 8),
+                          _tile('Sharing', '${_others.length}'),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          _tile('Distance', distance),
+                          const SizedBox(width: 8),
+                          _tile('Direction', direction),
+                          const SizedBox(width: 8),
+                          _tile('Updated', updated),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      FilterChip(
-                        label: const Text('Hands-free'),
-                        selected: _handsFree,
-                        onSelected: _setHandsFree,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        FilterChip(
+                          label: const Text('Share my location'),
+                          selected: _shareLoc,
+                          onSelected: _setShare,
+                        ),
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          label: const Text('Hands-free'),
+                          selected: _handsFree,
+                          onSelected: _setHandsFree,
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -2564,6 +3276,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             ),
           ),
         ],
+      ),
       ),
     );
   }
