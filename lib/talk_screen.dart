@@ -1655,42 +1655,272 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     }
   }
 
+  bool _isInsideZone(SafeZone z, Fix f) =>
+      GeofenceEngine.distanceMeters(f.lat, f.lng, z.lat, z.lng) <= z.radiusMeters;
+
+  int _zoneInsideCount(SafeZone z) {
+    var count = 0;
+    final me = _me;
+    if (me != null && _isInsideZone(z, me)) count++;
+    for (final f in _others.values) {
+      if (_isInsideZone(z, f)) count++;
+    }
+    return count;
+  }
+
+  void _focusZone(SafeZone z) {
+    if (!_mapReady) return;
+    _follow = false;
+    try {
+      final zoom = z.radiusMeters <= 120
+          ? 17.0
+          : z.radiusMeters <= 300
+              ? 16.0
+              : z.radiusMeters <= 600
+                  ? 15.0
+                  : 14.0;
+      _map.move(LatLng(z.lat, z.lng), zoom);
+    } catch (_) {}
+    _refresh();
+  }
+
+  void _showZoneDetail(SafeZone z) {
+    _focusZone(z);
+    final pin = Digipin.encode(z.lat, z.lng);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDDDDD),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.radar_rounded, color: AppColors.green, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          z.name,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          '${z.radiusMeters >= 1000 ? '${(z.radiusMeters / 1000).toStringAsFixed(1)} km' : '${z.radiusMeters.round()} m'} safe radius',
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Delete zone',
+                    icon: const Icon(Icons.delete_outline, color: AppColors.orangeDark),
+                    onPressed: () async {
+                      _geoEngine.forgetZone(z.id);
+                      await _geofences.remove(z.id);
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      _refresh();
+                    },
+                  ),
+                ],
+              ),
+              if (pin != null) ...[
+                const SizedBox(height: 12),
+                DigipinChip(
+                  code: pin,
+                  label: 'Center',
+                  compact: true,
+                  onNavigate: () {
+                    Navigator.of(ctx).pop();
+                    _startInAppNav(z.id, z.name, LatLng(z.lat, z.lng));
+                  },
+                  onShare: () => _shareText('Safe Zone "${z.name}" · DIGIPIN: $pin'),
+                ),
+              ],
+              const SizedBox(height: 14),
+              const Text(
+                'LIVE STATUS',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.7,
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (_me != null) _zoneMemberRow('You', z, _me!),
+              for (final e in _others.entries)
+                _zoneMemberRow(_nameOf(e.key), z, e.value),
+              if (_me == null && _others.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'Waiting for live GPS fixes to check who is inside.',
+                    style: TextStyle(fontSize: 13, color: AppColors.muted),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.black,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _startInAppNav(z.id, z.name, LatLng(z.lat, z.lng));
+                  },
+                  icon: const Icon(Icons.explore_rounded, size: 18),
+                  label: const Text('Guide to Zone'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _zoneMemberRow(String name, SafeZone z, Fix f) {
+    final d = GeofenceEngine.distanceMeters(f.lat, f.lng, z.lat, z.lng);
+    final inside = d <= z.radiusMeters;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: inside ? AppColors.green : AppColors.orange,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              name,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: inside ? AppColors.greenSoft : const Color(0xFFFDE4DB),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              inside ? 'Inside' : 'Outside · ${_distanceText(d)}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: inside ? AppColors.green : AppColors.orangeDark,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showSafeZonesSheet() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.cream,
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Safe Zones (Geofences)',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDDDDDD),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 14),
                 const Text(
-                  'Long-press anywhere on the map to add a Safe Zone. Alerts trigger when someone enters or exits.',
+                  'Safe Zones',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Alerts fire automatically when someone crosses in or out. Tap a zone to view it on the map.',
                   style: TextStyle(fontSize: 12.5, color: AppColors.muted),
                 ),
                 const SizedBox(height: 12),
                 if (_geofences.zones.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('No safe zones yet.', style: TextStyle(color: AppColors.muted)),
+                    child: Text(
+                      'No safe zones yet. Long-press anywhere on the map to create one.',
+                      style: TextStyle(color: AppColors.muted),
+                    ),
                   ),
                 for (final z in _geofences.zones)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.radar_rounded, color: AppColors.green),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _showZoneDetail(z);
+                    },
+                    leading: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.greenSoft,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: const Icon(Icons.radar_rounded, color: AppColors.green, size: 20),
+                    ),
                     title: Text(z.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('${z.radiusMeters.round()} m radius'),
+                    subtitle: Text(
+                      '${z.radiusMeters >= 1000 ? '${(z.radiusMeters / 1000).toStringAsFixed(1)} km' : '${z.radiusMeters.round()} m'} · ${_zoneInsideCount(z)} inside now',
+                    ),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: AppColors.orangeDark),
                       onPressed: () async {
@@ -2646,9 +2876,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             point: LatLng(z.lat, z.lng),
             radius: z.radiusMeters,
             useRadiusInMeter: true,
-            color: const Color(0x180B6B5D),
-            borderColor: const Color(0x990B6B5D),
-            borderStrokeWidth: 2,
+            color: const Color(0x220B6B5D),
+            borderColor: AppColors.green,
+            borderStrokeWidth: 2.5,
           ),
       if (me != null && me.accuracy > 8)
         CircleMarker(
@@ -2672,6 +2902,52 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     ];
 
     final markers = <Marker>[
+      for (final z in _geofences.zones)
+        if (z.enabled)
+          Marker(
+            point: LatLng(z.lat, z.lng),
+            width: 150,
+            height: 36,
+            child: GestureDetector(
+              onTap: () => _showZoneDetail(z),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.green, width: 1.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x26000000),
+                        blurRadius: 8,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.radar_rounded, size: 13, color: AppColors.green),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '${z.name} · ${_zoneInsideCount(z)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
       if (me != null)
         Marker(
           point: me.point,
@@ -2928,10 +3204,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 MediaQuery.of(context).padding.bottom + 14,
               ),
               decoration: const BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                 boxShadow: [
-                  BoxShadow(color: Color(0x2414201F), blurRadius: 30),
+                  BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, -4)),
                 ],
               ),
               child: Column(

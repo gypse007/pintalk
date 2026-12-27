@@ -1,7 +1,7 @@
 name: talkloc
 description: PinTalk - push-to-talk voice with live location on one screen.
 publish_to: 'none'
-version: 0.8.2+12
+version: 0.9.0+13
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
