@@ -124,3 +124,15 @@ Write down what fails, with the phone model. That is the real result of this pro
 - In the room you are in: Talk (tap or hold), Ring, Nudge, Navigate. In other rooms: Nudge, or Open PinTalk to join.
 - Group nudges need the updated server function: run the Firebase deploy workflow.
 - Sits under the status bar. It does not show on the lock screen.
+
+## Version 10 (Full Ecosystems + Tactile UI)
+
+- **Operations mode (Field & crowd teams):**
+  - Pick your **Role** (`Lead`, `Ghat`, `Medical`, `Traffic`, `Volunteer`), **Zone / Ghat** (preset or custom), and **Crowd level** (`Low / Med / High`) directly from Home or inside a room.
+  - **Live Incident Log:** real-time room sync + local persistence, `All / Open / SOS` filter, one-tap **Acknowledge** / **Resolve**, and **Copy CSV** export.
+  - **Hold-for-SOS** button + live ink-stamp alert banners.
+- **Ride mode (Cyclists, bikers, runners/walkers/trekkers):**
+  - Choose style (`Cycling`, `Motorbike`, `Run / Trek`) from Home.
+  - **Live Ride Strip** inside rooms: **Start / Pause / Resume**, elapsed time, distance (km), live speed (km/h), and **Hold-for-SOS**.
+  - **Trip Summary sheet** with duration, distance, avg/top speed, calls/SOS count, and one-tap **Copy Summary**.
+- **Tactile UI components** (`lib/ui/tactile.dart`): spring press + haptics, sliding `LiquidSegmentBar`, breathing `PulseOrb`, `StampToast`, and `EcoCard` — using the exact existing color palette.

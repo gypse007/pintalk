@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ride.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
@@ -396,7 +397,7 @@ class EcosystemPicker extends StatelessWidget {
                       title: Ecosystem.values[i].title,
                       subtitle: Ecosystem.values[i].who,
                       icon: Ecosystem.values[i].icon,
-                      badge: Ecosystem.values[i] == Ecosystem.ops ? 'FULL' : null,
+                      badge: 'FULL',
                       selected: Ecosystem.values[i] == chosen,
                       onTap: () => Ecosystem.choose(
                         Ecosystem.values[i] == chosen
@@ -490,6 +491,62 @@ class EcosystemPicker extends StatelessWidget {
                           ],
                         ),
                       ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (chosen == Ecosystem.ride) ...[
+              const SizedBox(height: 8),
+              ValueListenableBuilder<RideKind>(
+                valueListenable: RideKind.current,
+                builder: (context, kind, _) => TactilePress(
+                  onTap: () => showRideKindSheet(context),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFECE9E1)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(kind.icon, size: 17, color: AppColors.green),
+                        const SizedBox(width: 7),
+                        Text(
+                          kind.label,
+                          style: const TextStyle(
+                            color: AppColors.ink,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Text(
+                          ' · ',
+                          style: TextStyle(color: AppColors.muted),
+                        ),
+                        Expanded(
+                          child: Text(
+                            kind.hint,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.tune_rounded,
+                          size: 16,
+                          color: AppColors.muted,
+                        ),
+                      ],
                     ),
                   ),
                 ),

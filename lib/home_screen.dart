@@ -267,33 +267,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return <Color>[AppColors.green, _indigo, AppColors.ink][n % 3];
   }
 
-  Widget _tabChip(int i, String label) {
-    final on = _tab == i;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: GestureDetector(
-        onTap: () => setState(() => _tab = i),
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? AppColors.ink : AppColors.sand,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: on ? FontWeight.w600 : FontWeight.w500,
-              color: on ? Colors.white : AppColors.ink,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _chip(String text) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(

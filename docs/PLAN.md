@@ -14,11 +14,15 @@
 - Before pricing: measure voice and data cost per active hour on LiveKit.
 
 ## Ecosystems
-1. **Done (Phase 1 — Full Interactive Operations on `feat/ops-ecosystem-ui`):**
+1. **Done (Operations — Field & crowd teams):**
    - Tactile UI primitives (`lib/ui/tactile.dart`) using existing `AppColors`.
    - Role tags (`Lead`, `Ghat`, `Medical`, `Traffic`, `Volunteer`).
    - Zone / Ghat check-in sheet with `Low / Med / High` crowd level.
    - Live incident & call log synced over LiveKit `ops` topic + local persistence, with **All / Open / SOS** filter, **Ack / Resolve**, and **Copy CSV**.
    - **Hold-for-SOS** button and ink-stamp alert toast.
-2. **Next:** Full Ride ecosystem (live speed/distance/time strip, Hold-for-SOS, auto trip summary).
-3. **Later:** Runners/walkers/trekkers, Event Managers command view, Firestore persistence for Operations logs, and hybrid Cloudflare Workers + D1 + R2 backend for B2B scale.
+2. **Done (Ride — Cyclists, bikers, runners/walkers/trekkers):**
+   - Ride style picker (`Cycling`, `Motorbike`, `Run / Trek`).
+   - Live **Start / Pause / Resume** ride strip with elapsed time, distance (km), and speed (km/h).
+   - **Hold-for-SOS** broadcasting GPS + ride distance to the group.
+   - **Trip Summary** sheet with avg/top speed, call/SOS counts, and one-tap **Copy Summary**.
+3. **Next:** Store readiness (Delete Account, Block/Report, Crashlytics, signed `.aab`), Firestore persistence for Operations logs, Event Managers command view, and hybrid Cloudflare Workers + D1 + R2 backend for B2B scale.

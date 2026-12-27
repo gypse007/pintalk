@@ -7,6 +7,7 @@ import 'ecosystem.dart';
 import 'firebase_setup.dart';
 import 'privacy.dart';
 import 'push.dart';
+import 'ride.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -14,6 +15,7 @@ Future<void> main() async {
   await Firebase.initializeApp(options: firebaseOptions);
   await Privacy.load();
   await Ecosystem.load();
+  await RideKind.load();
   FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
   runApp(const PinTalkApp());
 }

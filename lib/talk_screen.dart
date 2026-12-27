@@ -18,6 +18,7 @@ import 'meetup.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'push.dart';
+import 'ride.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
@@ -120,6 +121,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   final ArrivalTracker _nearPerson = ArrivalTracker();
   final ArrivalTracker _nearMeet = ArrivalTracker(near: 60, far: 120);
   late final OpsLogStore _opsLog;
+  final RideTracker _ride = RideTracker();
   OpsIncident? _latestOpsBanner;
   DateTime? _latestOpsBannerAt;
   final Map<String, Fix> _others = <String, Fix>{};
@@ -841,6 +843,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     try {
       await _room.localParticipant
           ?.publishData(utf8.encode(text), reliable: true, topic: 'call');
+      if (Ecosystem.current.value == Ecosystem.ride) {
+        _ride.recordCall();
+      }
       if (Ecosystem.isOps) {
         final now = DateTime.now().millisecondsSinceEpoch;
         final me = _me;
@@ -1372,6 +1377,13 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     _fixCount++;
     _lastFixAt = DateTime.now();
     _locError = null;
+    _ride.addFix(
+      lat: p.latitude,
+      lng: p.longitude,
+      accuracyMeters: p.accuracy,
+      speedMps: p.speed,
+      at: _lastFixAt,
+    );
     final prev = _me;
     // Keep a better recent fix instead of jumping to a poor one.
     if (prev != null &&
@@ -2265,6 +2277,52 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                             onSos: _sendOpsSos,
                           ),
                         ),
+                      ),
+                    ),
+                  if (Ecosystem.current.value == Ecosystem.ride)
+                    ValueListenableBuilder<RideKind>(
+                      valueListenable: RideKind.current,
+                      builder: (context, kind, _) => RideControlStrip(
+                        tracker: _ride,
+                        kind: kind,
+                        onToggle: () {
+                          _ride.active ? _ride.pause() : _ride.start();
+                          _refresh();
+                        },
+                        onEnd: () {
+                          _ride.pause();
+                          _refresh();
+                          showRideSummarySheet(
+                            context,
+                            tracker: _ride,
+                            kind: kind,
+                            roomName: partnerName,
+                            onReset: () {
+                              _ride.reset();
+                              _refresh();
+                            },
+                          );
+                        },
+                        onSos: () async {
+                          _ride.recordSos();
+                          final now = DateTime.now().millisecondsSinceEpoch;
+                          final me = _me;
+                          final inc = OpsIncident(
+                            id: 'sos-$now-${_room.localParticipant?.identity ?? 'me'}',
+                            kind: IncidentKind.sos,
+                            message:
+                                'RIDE SOS (${kind.label}) — Immediate help needed',
+                            byId: _room.localParticipant?.identity ?? 'me',
+                            byName: _myOpsName(),
+                            role: OpsRole.volunteer,
+                            zone: '${_ride.distanceKm.toStringAsFixed(1)} km',
+                            lat: me?.lat,
+                            lng: me?.lng,
+                            atMs: now,
+                          );
+                          await _publishOps(inc);
+                          _snack('Ride SOS sent to group!');
+                        },
                       ),
                     ),
                   QuickCalls(onSend: _sendCall),
