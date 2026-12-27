@@ -3204,10 +3204,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 MediaQuery.of(context).padding.bottom + 14,
               ),
               decoration: const BoxDecoration(
-                color: Colors.white,
+                color: AppColors.cream,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                 boxShadow: [
-                  BoxShadow(color: Color(0x1A000000), blurRadius: 24, offset: Offset(0, -4)),
+                  BoxShadow(color: Color(0x221B1C19), blurRadius: 24, offset: Offset(0, -4)),
                 ],
               ),
               child: Column(

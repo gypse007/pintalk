@@ -275,12 +275,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return isNudge ? 'Wants to talk \u00b7 $when' : 'Missed call \u00b7 $when';
   }
 
-  static const _line = Color(0xFFEEEEEE);
-  static const _indigo = Color(0xFF2B2D42);
+  static const _line = AppColors.surfaceHigh;
 
   Color _tint(String name) {
     final n = name.codeUnits.fold<int>(0, (a, b) => a + b);
-    return <Color>[AppColors.ink, AppColors.green, _indigo][n % 3];
+    return <Color>[AppColors.green, AppColors.avatarIndigo, AppColors.callBar][n % 3];
   }
 
   Widget _chip(String text) => Container(
@@ -501,7 +500,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(child: _nav == 0 ? _circlesTab() : _meTab()),
       floatingActionButton: _nav == 0
           ? FloatingActionButton(
-              backgroundColor: AppColors.ink,
+              backgroundColor: AppColors.orange,
               foregroundColor: Colors.white,
               elevation: 2,
               shape: const CircleBorder(),
@@ -549,7 +548,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _navItem(int i, IconData icon, String label) {
     final on = _nav == i;
-    final color = on ? AppColors.ink : AppColors.muted;
+    final color = on ? AppColors.orange : AppColors.muted;
     return InkWell(
       onTap: () => setState(() => _nav = i),
       child: SizedBox(

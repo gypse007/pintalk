@@ -125,12 +125,12 @@ class MiniCallBar extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       decoration: BoxDecoration(
-        color: AppColors.ink,
+        color: AppColors.callBar,
         borderRadius: BorderRadius.circular(20),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x3314201F),
-            blurRadius: 16,
+            color: Color(0x3319201D),
+            blurRadius: 18,
             offset: Offset(0, 6),
           ),
         ],
@@ -169,7 +169,7 @@ class MiniCallBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xB3FFFFFF),
+                            color: AppColors.callBarMuted,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                           ),
