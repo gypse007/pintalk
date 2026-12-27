@@ -275,12 +275,12 @@ class _HomeScreenState extends State<HomeScreen> {
     return isNudge ? 'Wants to talk \u00b7 $when' : 'Missed call \u00b7 $when';
   }
 
-  static const _line = Color(0xFFECE9E1);
-  static const _indigo = Color(0xFF3D4F8F);
+  static const _line = Color(0xFFEEEEEE);
+  static const _indigo = Color(0xFF2B2D42);
 
   Color _tint(String name) {
     final n = name.codeUnits.fold<int>(0, (a, b) => a + b);
-    return <Color>[AppColors.green, _indigo, AppColors.ink][n % 3];
+    return <Color>[AppColors.ink, AppColors.green, _indigo][n % 3];
   }
 
   Widget _chip(String text) => Container(
@@ -416,67 +416,62 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  /// The green card under the chips: is my location being shared?
+  /// Compact Uber-style one-line location sharing status strip.
   Widget _sharingCard(int roomsOn) {
     final paused = Privacy.paused;
     final on = Privacy.master && !paused;
-    final title = paused
-        ? 'Sharing paused'
-        : (Privacy.master ? 'Sharing your location' : 'Sharing is off');
-    final sub = on
-        ? 'Visible only to $roomsOn ${roomsOn == 1 ? 'chat or circle' : 'chats and circles'} you chose'
-        : 'No one can see your location';
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: on ? AppColors.greenSoft : AppColors.sand,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
+    final label = paused
+        ? 'Location paused'
+        : (on
+            ? 'Sharing live · $roomsOn ${roomsOn == 1 ? 'room' : 'rooms'}'
+            : 'Location sharing off');
+    return InkWell(
+      onTap: _openPrivacy,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: on ? AppColors.greenSoft : AppColors.sand,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: on ? AppColors.green : AppColors.muted,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: on ? AppColors.green : AppColors.ink,
+                ),
+              ),
+            ),
+            Text(
+              'Manage',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: on ? AppColors.green : AppColors.muted,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
               color: on ? AppColors.green : AppColors.muted,
-              shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.location_on, color: Colors.white, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: on ? const Color(0xFF0B4F44) : AppColors.ink,
-                  ),
-                ),
-                Text(
-                  sub,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: on ? const Color(0xFF0B4F44) : AppColors.muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: on ? AppColors.green : AppColors.ink,
-              minimumSize: const Size(0, 40),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-            ),
-            onPressed: _openPrivacy,
-            child: const Text('Manage', style: TextStyle(fontSize: 13)),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -506,12 +501,13 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(child: _nav == 0 ? _circlesTab() : _meTab()),
       floatingActionButton: _nav == 0
           ? FloatingActionButton(
-              backgroundColor: AppColors.orange,
+              backgroundColor: AppColors.ink,
               foregroundColor: Colors.white,
+              elevation: 2,
               shape: const CircleBorder(),
               tooltip: 'Add',
               onPressed: () => _addMenu(_pickable),
-              child: const Icon(Icons.add, size: 28),
+              child: const Icon(Icons.add, size: 26),
             )
           : null,
       bottomNavigationBar: Column(
@@ -553,7 +549,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _navItem(int i, IconData icon, String label) {
     final on = _nav == i;
-    final color = on ? AppColors.orange : AppColors.muted;
+    final color = on ? AppColors.ink : AppColors.muted;
     return InkWell(
       onTap: () => setState(() => _nav = i),
       child: SizedBox(
@@ -562,14 +558,14 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 4),
+            Icon(icon, color: color, size: 23),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
                 fontSize: 11,
                 color: color,
-                fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ],

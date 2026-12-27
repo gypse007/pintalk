@@ -179,8 +179,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           height: 8,
                           decoration: BoxDecoration(
                             color: i == _index
-                                ? AppColors.orange
-                                : const Color(0xFFD6D0C4),
+                                ? AppColors.ink
+                                : const Color(0xFFDADADA),
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -190,13 +190,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor:
-                          isLast ? AppColors.green : AppColors.orange,
+                          isLast ? AppColors.green : AppColors.ink,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 22,
                         vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     onPressed: _next,

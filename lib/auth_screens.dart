@@ -220,11 +220,14 @@ class _SignInScreenState extends State<SignInScreen> {
             const SizedBox(height: 18),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.orange,
+                backgroundColor: AppColors.ink,
                 minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
               onPressed: _busy ? null : _submit,
-              child: Text(_creating ? 'Create account' : 'Sign in'),
+              child: Text(_creating ? 'Create account' : 'Continue'),
             ),
             const SizedBox(height: 8),
             TextButton(
@@ -321,8 +324,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 18),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: AppColors.orange,
+                backgroundColor: AppColors.ink,
                 minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
               onPressed: _busy ? null : _save,
               child: const Text('Continue'),
