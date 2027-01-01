@@ -186,7 +186,7 @@ class _PinsScreenState extends State<PinsScreen> {
                           ),
                         ),
                         Text(
-                          '${z.radiusM.round()} m radius · Active',
+                          '${z.radiusMeters.round()} m radius · Active',
                           style: tabularStyle(
                             const TextStyle(
                               fontSize: 12.5,
