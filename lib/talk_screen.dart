@@ -13,7 +13,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'call_session.dart';
-import 'calibration.dart';
 import 'digipin.dart';
 import 'digipin_ui.dart';
 import 'ecosystem.dart';
@@ -2659,7 +2658,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     return names[(d / 45).round() % 8];
   }
 
-  String _distanceText(double meters) => DistanceCalibration.format(meters);
+  String _distanceText(double meters) => formatDistance(meters);
 
   Widget _tile(String label, String value) {
     return Expanded(
@@ -2983,7 +2982,9 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
-                          '${z.name} · ${_zoneInsideCount(z)}',
+                          z.by.isNotEmpty
+                              ? '${z.name} · ${z.by} · ${_zoneInsideCount(z)}'
+                              : '${z.name} · ${_zoneInsideCount(z)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -3002,17 +3003,43 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       if (me != null)
         Marker(
           point: me.point,
-          width: 28,
-          height: 28,
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.orange,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: const [
-                BoxShadow(color: Color(0x4D14201F), blurRadius: 6),
-              ],
-            ),
+          width: 96,
+          height: 52,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.callBar,
+                  borderRadius: BorderRadius.circular(99),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x33151B18), blurRadius: 6),
+                  ],
+                ),
+                child: const Text(
+                  'You',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: AppType.caption,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: AppColors.orange,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 3),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x4D14201F), blurRadius: 6),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       for (final entry in _others.entries)
@@ -3075,17 +3102,46 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       if (_meetPoint != null)
         Marker(
           point: _meetPoint!,
-          width: 48,
-          height: 48,
-          // The tip of the pin sits on the chosen place.
+          width: 140,
+          height: 68,
           alignment: Alignment.topCenter,
           child: GestureDetector(
             onTap: _meetMenu,
-            child: const Icon(
-              Icons.location_on,
-              color: AppColors.ink,
-              size: 48,
-              semanticLabel: 'Meet point',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.callBar,
+                    borderRadius: BorderRadius.circular(99),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x33151B18), blurRadius: 6),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.flag_rounded, size: 12, color: AppColors.mint),
+                      SizedBox(width: 4),
+                      Text(
+                        'Meet Point',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: AppType.caption,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.location_on_rounded,
+                  color: AppColors.orange,
+                  size: 38,
+                  semanticLabel: 'Meet point',
+                ),
+              ],
             ),
           ),
         ),

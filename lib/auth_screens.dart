@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'backend.dart';
 import 'ecosystem.dart';
 import 'home_screen.dart';
+import 'permissions_screen.dart';
 import 'push.dart';
 import 'ride.dart';
 import 'theme.dart';
@@ -43,11 +44,49 @@ class AuthGate extends StatelessWidget {
             }
             final data = profile.data!.data();
             if (data == null) return const ProfileScreen();
-            return PushBoot(child: HomeScreen(profile: data));
+            return _PostLoginGate(profile: data);
           },
         );
       },
     );
+  }
+}
+
+/// Shows the one-time all-in-one Permissions Setup screen after login.
+class _PostLoginGate extends StatefulWidget {
+  const _PostLoginGate({required this.profile});
+
+  final Map<String, dynamic> profile;
+
+  @override
+  State<_PostLoginGate> createState() => _PostLoginGateState();
+}
+
+class _PostLoginGateState extends State<_PostLoginGate> {
+  bool? _done;
+
+  @override
+  void initState() {
+    super.initState();
+    PermissionsSetupScreen.isDone().then((v) {
+      if (mounted) setState(() => _done = v);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_done == null) {
+      return const Scaffold(
+        backgroundColor: AppColors.cream,
+        body: Center(child: CircularProgressIndicator(color: AppColors.green)),
+      );
+    }
+    if (!_done!) {
+      return PermissionsSetupScreen(
+        onFinished: () => setState(() => _done = true),
+      );
+    }
+    return PushBoot(child: HomeScreen(profile: widget.profile));
   }
 }
 

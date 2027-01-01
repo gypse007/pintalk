@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1815,4 +1817,117 @@ class StoryRoutePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(StoryRoutePainter old) => old.accent != accent;
+}
+
+/// Subtle ambient light wash behind major PinTalk screens (8pt daylight feel).
+class AmbientBackdrop extends StatelessWidget {
+  const AmbientBackdrop({
+    super.key,
+    required this.child,
+    this.glowColor = AppColors.green,
+    this.secondaryColor = AppColors.orange,
+  });
+
+  final Widget child;
+  final Color glowColor;
+  final Color secondaryColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.cream,
+      child: Stack(
+        children: [
+          Positioned(
+            top: -120,
+            left: -80,
+            child: IgnorePointer(
+              child: Container(
+                width: 300,
+                height: 300,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      glowColor.withValues(alpha: 0.14),
+                      glowColor.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -100,
+            right: -80,
+            child: IgnorePointer(
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      secondaryColor.withValues(alpha: 0.09),
+                      secondaryColor.withValues(alpha: 0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// Layered frosted glass card with crisp 1px edge highlight and soft elevation.
+class GlassCard extends StatelessWidget {
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(AppGrid.s2),
+    this.radius = 24,
+    this.tint,
+    this.borderColor,
+    this.blur = 14,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  final Color? tint;
+  final Color? borderColor;
+  final double blur;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: tint ?? Colors.white.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: borderColor ?? Colors.white.withValues(alpha: 0.9),
+              width: 1.2,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0E151B18),
+                blurRadius: 20,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
 }

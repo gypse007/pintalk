@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'digipin.dart';
 import 'digipin_ui.dart';
@@ -7,8 +8,8 @@ import 'geofence.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
-/// Screen 4: Pins & Zones — dark-teal gradient hero card with 3D DIGIPIN tile,
-/// inline 10-char DIGIPIN lookup, offline vault cards, and Safe Zone switches.
+/// Pins & Safe Zones screen with 8pt grid, 4 font sizes, layered glass, and
+/// real in-place Safe Zone creation + toggle persistence.
 class PinsScreen extends StatefulWidget {
   const PinsScreen({super.key});
 
@@ -22,7 +23,6 @@ class _PinsScreenState extends State<PinsScreen> {
   bool _loading = true;
   String? _error;
   List<SafeZone> _zones = const [];
-  final Set<String> _enabledZones = <String>{};
 
   static const _savedPins = <(String, String, String)>[
     ('495-64P-L3L4', 'Base Camp · Gate A', 'Cached offline · 4m grid'),
@@ -52,9 +52,6 @@ class _PinsScreenState extends State<PinsScreen> {
       if (!mounted) return;
       setState(() {
         _zones = List<SafeZone>.from(_store.zones);
-        _enabledZones
-          ..clear()
-          ..addAll(_zones.map((z) => z.id));
         _loading = false;
       });
     } catch (_) {
@@ -97,63 +94,226 @@ class _PinsScreenState extends State<PinsScreen> {
     );
   }
 
+  Future<void> _createZoneSheet() async {
+    final nameCtrl = TextEditingController();
+    double radius = 250;
+    bool saving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppGrid.s2,
+            AppGrid.s2,
+            AppGrid.s2,
+            MediaQuery.of(ctx).viewInsets.bottom + AppGrid.s3,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: AppGrid.s2),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceHighest,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const Text(
+                'Create Safe Zone',
+                style: TextStyle(
+                  fontSize: AppType.title,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Centered on your live GPS. You get notified when anyone enters or leaves.',
+                style: TextStyle(
+                  fontSize: AppType.body,
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: AppGrid.s2),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Zone name (e.g. Home, Base Camp, Gate 1)',
+                ),
+              ),
+              const SizedBox(height: AppGrid.s2),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'RADIUS',
+                    style: TextStyle(
+                      fontSize: AppType.caption,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                      color: AppColors.inkSubtle,
+                    ),
+                  ),
+                  Text(
+                    '${radius.round()} m',
+                    style: tabularStyle(
+                      const TextStyle(
+                        fontSize: AppType.body,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.greenDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Slider(
+                value: radius,
+                min: 100,
+                max: 1000,
+                divisions: 9,
+                activeColor: AppColors.green,
+                onChanged: (v) => setModal(() => radius = v),
+              ),
+              const SizedBox(height: AppGrid.s1),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.green,
+                  ),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          setModal(() => saving = true);
+                          double lat = 17.3850;
+                          double lng = 78.4867;
+                          try {
+                            final pos = await Geolocator.getCurrentPosition(
+                              locationSettings: const LocationSettings(
+                                accuracy: LocationAccuracy.high,
+                                timeLimit: Duration(seconds: 8),
+                              ),
+                            );
+                            lat = pos.latitude;
+                            lng = pos.longitude;
+                          } catch (_) {}
+                          final zone = SafeZone(
+                            id: 'z_${DateTime.now().millisecondsSinceEpoch}',
+                            name: nameCtrl.text.trim().isEmpty
+                                ? 'Safe Zone'
+                                : nameCtrl.text.trim(),
+                            lat: lat,
+                            lng: lng,
+                            radiusMeters: radius,
+                            by: 'You',
+                            enabled: true,
+                            createdAtMs:
+                                DateTime.now().millisecondsSinceEpoch,
+                          );
+                          await _store.upsert(zone);
+                          if (!mounted) return;
+                          setState(() {
+                            _zones = List<SafeZone>.from(_store.zones);
+                          });
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          HapticFeedback.mediumImpact();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Safe Zone "${zone.name}" (${radius.round()} m) created!',
+                              ),
+                            ),
+                          );
+                        },
+                  child: Text(saving ? 'Creating…' : 'Create Safe Zone'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final activeCount = _zones.where((z) => z.enabled).length;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 118),
+      padding: const EdgeInsets.fromLTRB(
+        AppGrid.s2,
+        AppGrid.s2,
+        AppGrid.s2,
+        128,
+      ),
       children: [
-        // Header
         Row(
           children: [
             const Expanded(
               child: Text(
                 'Pins & Zones',
                 style: TextStyle(
-                  fontSize: 27,
+                  fontSize: AppType.display,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
+                  letterSpacing: -0.6,
                   color: AppColors.ink,
                 ),
               ),
             ),
             TactilePress(
-              onTap: () => showDigipinLookupSheet(context),
+              onTap: _createZoneSheet,
               child: Container(
-                width: 34,
-                height: 34,
-                decoration: const BoxDecoration(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
                   color: AppColors.green,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x470E6B5B),
-                      blurRadius: 12,
-                      offset: Offset(0, 4),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text(
+                      'Safe Zone',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: AppType.caption,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ],
                 ),
-                child: const Icon(Icons.add_rounded,
-                    size: 20, color: Colors.white),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppGrid.s2),
 
-        // Dark-teal gradient hero card with 3D DIGIPIN icon
         EcoHeroCard(
           kicker: '100% offline spatial vault',
           title: '495-64P-L3L4',
-          subtitle: 'Your current 4m × 4m DIGIPIN grid cell. Zero signal required.',
+          subtitle: '4m × 4m DIGIPIN grid cell. Zero signal needed.',
           ctaLabel: 'Copy pin',
           ctaIcon: Icons.copy_rounded,
           isoAsset: AppIso.digipin,
           gradient: const [Color(0xFF0E6B5B), Color(0xFF19201D)],
           onTap: () => _copy('495-64P-L3L4'),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppGrid.s2),
 
-        // Inline DIGIPIN search + Locate CTA
         Row(
           children: [
             Expanded(
@@ -162,156 +322,52 @@ class _PinsScreenState extends State<PinsScreen> {
                 textCapitalization: TextCapitalization.characters,
                 style: tabularStyle(
                   const TextStyle(
-                    fontSize: 13,
+                    fontSize: AppType.body,
                     fontWeight: FontWeight.w700,
                     color: AppColors.ink,
                   ),
                 ),
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   hintText: 'Enter 10-char DIGIPIN…',
-                  filled: true,
-                  fillColor: Colors.white,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(13),
-                    borderSide:
-                        const BorderSide(color: AppColors.border, width: 1.5),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(13),
-                    borderSide:
-                        const BorderSide(color: AppColors.border, width: 1.5),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(13),
-                    borderSide:
-                        const BorderSide(color: AppColors.green, width: 1.5),
-                  ),
                 ),
                 onSubmitted: (_) => _locatePin(),
               ),
             ),
-            const SizedBox(width: 8),
-            TactilePress(
-              onTap: _locatePin,
-              child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.green,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: const Center(
-                  child: Text(
-                    'Locate',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+            const SizedBox(width: AppGrid.s1),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                onPressed: _locatePin,
+                child: const Text('Locate'),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppGrid.s3),
 
-        const Padding(
-          padding: EdgeInsets.fromLTRB(2, 0, 2, 6),
-          child: Text(
-            'SAVED OFFLINE PINS',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.7,
-              color: AppColors.inkSubtle,
-            ),
-          ),
-        ),
-        for (final pin in _savedPins)
-          Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.greenSoft,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          pin.$1,
-                          style: tabularStyle(
-                            const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.greenDark,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        pin.$2,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      Text(
-                        pin.$3,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.inkSubtle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                CopyDigipinButton(code: pin.$1),
-              ],
-            ),
-          ),
-
-        const SizedBox(height: 10),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'SAFE ZONES (GEOFENCES)',
+              'SAFE ZONES',
               style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
+                fontSize: AppType.caption,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 0.7,
                 color: AppColors.inkSubtle,
               ),
             ),
             Text(
-              '${_enabledZones.length} active',
+              '$activeCount active',
               style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+                fontSize: AppType.caption,
+                fontWeight: FontWeight.w800,
                 color: AppColors.greenDark,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: AppGrid.s1),
 
         if (_loading)
           const LoadingSkeletonCard(height: 84)
@@ -322,19 +378,19 @@ class _PinsScreenState extends State<PinsScreen> {
             onRetry: _load,
           )
         else if (_zones.isEmpty)
-          const EmptyStateCard(
+          EmptyStateCard(
             isoAsset: AppIso.safezone,
             title: 'No Safe Zones yet',
             body:
-                'Long-press any map inside a Live Room to create a circular geofence.',
+                'Tap "+ Safe Zone" above or long-press the map in a Live Room to get entry & exit alerts.',
+            actionLabel: 'Create Safe Zone',
+            onAction: _createZoneSheet,
           )
         else
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.border),
+          GlassCard(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppGrid.s2,
+              vertical: 4,
             ),
             child: Column(
               children: [
@@ -350,7 +406,7 @@ class _PinsScreenState extends State<PinsScreen> {
                     child: Row(
                       children: [
                         const IsoArt(asset: AppIso.safezone, size: 36),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: AppGrid.s1),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,16 +414,17 @@ class _PinsScreenState extends State<PinsScreen> {
                               Text(
                                 _zones[i].name,
                                 style: const TextStyle(
-                                  fontSize: 14,
+                                  fontSize: AppType.body,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.ink,
                                 ),
                               ),
                               Text(
-                                '${_zones[i].radiusMeters.round()} m radius',
+                                '${_zones[i].radiusMeters.round()} m'
+                                '${_zones[i].by.isNotEmpty ? ' · by ${_zones[i].by}' : ''}',
                                 style: tabularStyle(
                                   const TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: AppType.caption,
                                     color: AppColors.inkSubtle,
                                   ),
                                 ),
@@ -376,15 +433,16 @@ class _PinsScreenState extends State<PinsScreen> {
                           ),
                         ),
                         Switch(
-                          value: _enabledZones.contains(_zones[i].id),
+                          value: _zones[i].enabled,
                           activeThumbColor: Colors.white,
                           activeTrackColor: AppColors.green,
-                          onChanged: (on) {
+                          onChanged: (on) async {
                             HapticFeedback.selectionClick();
+                            final updated = _zones[i].copyWith(enabled: on);
+                            await _store.upsert(updated);
+                            if (!mounted) return;
                             setState(() {
-                              on
-                                  ? _enabledZones.add(_zones[i].id)
-                                  : _enabledZones.remove(_zones[i].id);
+                              _zones = List<SafeZone>.from(_store.zones);
                             });
                           },
                         ),
@@ -392,6 +450,74 @@ class _PinsScreenState extends State<PinsScreen> {
                     ),
                   ),
               ],
+            ),
+          ),
+
+        const SizedBox(height: AppGrid.s3),
+        const Text(
+          'SAVED OFFLINE PINS',
+          style: TextStyle(
+            fontSize: AppType.caption,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.7,
+            color: AppColors.inkSubtle,
+          ),
+        ),
+        const SizedBox(height: AppGrid.s1),
+        for (final pin in _savedPins)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppGrid.s1),
+            child: GlassCard(
+              padding: const EdgeInsets.all(12),
+              radius: 20,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.greenSoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            pin.$1,
+                            style: tabularStyle(
+                              const TextStyle(
+                                fontSize: AppType.caption,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.greenDark,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          pin.$2,
+                          style: const TextStyle(
+                            fontSize: AppType.body,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          pin.$3,
+                          style: const TextStyle(
+                            fontSize: AppType.caption,
+                            color: AppColors.inkSubtle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  CopyDigipinButton(code: pin.$1),
+                ],
+              ),
             ),
           ),
       ],

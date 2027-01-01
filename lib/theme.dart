@@ -50,15 +50,38 @@ class AppColors {
   static const border = Color(0xFFE4DFD2); // --line
 }
 
-/// Consistent spacing scale (4 dp base grid).
+/// Strict 8-point spatial grid.
+class AppGrid {
+  static const double s1 = 8;
+  static const double s2 = 16;
+  static const double s3 = 24;
+  static const double s4 = 32;
+  static const double minTap = 48;
+}
+
+/// Strict 4-size typographic scale (no scattered random font sizes).
+class AppType {
+  static const double display = 24; // Screen titles, hero metrics
+  static const double title = 16; // Card headers, row names, primary CTAs
+  static const double body = 14; // Descriptions, subtitles, inputs
+  static const double caption = 12; // Pills, badges, timestamps, meta
+}
+
+/// Clean calibrated-free distance formatter.
+String formatDistance(double meters) {
+  if (meters < 1000) return '${meters.round()} m';
+  return '${(meters / 1000).toStringAsFixed(1)} km';
+}
+
+/// Consistent spacing scale (kept as alias for existing widgets).
 class AppSpacing {
   static const double xs = 4;
-  static const double sm = 8;
+  static const double sm = AppGrid.s1;
   static const double md = 12;
-  static const double lg = 16;
+  static const double lg = AppGrid.s2;
   static const double xl = 20;
-  static const double xxl = 28;
-  static const double minTap = 48;
+  static const double xxl = AppGrid.s3;
+  static const double minTap = AppGrid.minTap;
 }
 
 /// Consistent corner radii.

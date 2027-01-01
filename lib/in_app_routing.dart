@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
-import 'calibration.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
@@ -324,7 +323,7 @@ class InAppNavBanner extends StatelessWidget {
                     Text(
                       route == null
                           ? targetLabel
-                          : '${DistanceCalibration.format(route!.distanceMeters)} · ${route!.etaText}'
+                          : '${formatDistance(route!.distanceMeters)} · ${route!.etaText}'
                               '${route!.isOfflineFallback ? ' · Offline bearing' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -448,7 +447,7 @@ void showRouteStepsSheet(
                           ),
                         ),
                         Text(
-                          '${DistanceCalibration.format(route.distanceMeters)} · ${route.etaText} (${route.mode.label})',
+                          '${formatDistance(route.distanceMeters)} · ${route.etaText} (${route.mode.label})',
                           style: tabularStyle(
                             const TextStyle(
                               fontSize: 12.5,
@@ -502,7 +501,7 @@ void showRouteStepsSheet(
                         Text(
                           s.distanceMeters < 5
                               ? ''
-                              : DistanceCalibration.format(s.distanceMeters),
+                              : formatDistance(s.distanceMeters),
                           style: tabularStyle(
                             const TextStyle(
                               fontSize: 12,
