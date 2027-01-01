@@ -3670,16 +3670,18 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       SizedBox(width: 64, child: _ringButton(liveCount)),
-                      const SizedBox(width: 20),
-                  IgnorePointer(
+                      const SizedBox(width: 18),
+                      IgnorePointer(
                         ignoring: _handsFree,
                         child: Semantics(
                           button: true,
                           label: 'Talk',
+                          hint: 'Hold to talk, tap to toggle',
                           child: Listener(
                             onPointerDown: (_) {
                               _downAt = DateTime.now();
                               _wasTalking = _talking;
+                              HapticFeedback.lightImpact();
                               _talk(!_talking);
                             },
                             onPointerUp: (_) {
@@ -3688,6 +3690,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                               final held = DateTime.now().difference(_downAt);
                               if (!_wasTalking &&
                                   held > const Duration(milliseconds: 400)) {
+                                HapticFeedback.selectionClick();
                                 _talk(false);
                               }
                             },
@@ -3695,9 +3698,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                               if (!_wasTalking) _talk(false);
                             },
                             child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 120),
-                              width: 112,
-                              height: 112,
+                              duration: AppMotion.adapt(context, AppMotion.press),
+                              curve: AppMotion.easeOut,
+                              width: (_talking || _handsFree) ? 120 : 112,
+                              height: (_talking || _handsFree) ? 120 : 112,
                               decoration: BoxDecoration(
                                 color: (_talking || _handsFree)
                                     ? AppColors.orangeDark
@@ -3705,14 +3709,15 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0x40C93A08),
-                                    blurRadius: 0,
-                                    spreadRadius: (_talking || _handsFree) ? 20 : 8,
+                                    color: const Color(0x40B32B00),
+                                    blurRadius: (_talking || _handsFree) ? 12 : 0,
+                                    spreadRadius:
+                                        (_talking || _handsFree) ? 18 : 8,
                                   ),
                                 ],
                               ),
                               child: const Icon(
-                                Icons.mic,
+                                Icons.mic_rounded,
                                 color: Colors.white,
                                 size: 48,
                               ),
@@ -3720,18 +3725,24 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 20),
-                      const SizedBox(width: 64),
+                      const SizedBox(width: 18),
+                      Flexible(
+                        child: HoldSosButton(
+                          label: 'SOS',
+                          onTrigger: _sendOpsSos,
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   Text(
                     _handsFree
-                        ? 'Hands-free: mic is open'
-                        : (_talking ? 'Tap to stop' : 'Tap to talk, or hold'),
+                        ? 'Hands-free · mic is open'
+                        : (_talking ? 'Release or tap to stop' : 'Tap to talk · hold to PTT'),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
                     ),
                   ),
                 ],

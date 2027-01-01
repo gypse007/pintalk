@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'activity_screen.dart';
 import 'backend.dart';
 import 'call_session.dart';
+import 'design_demo_screen.dart';
 import 'ecosystem.dart';
 import 'new_circle_screen.dart';
 import 'onboarding_screen.dart';
+import 'pins_screen.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'setup_screen.dart';
+import 'story_share_screen.dart';
 import 'push.dart';
 import 'talk_screen.dart';
 import 'theme.dart';
@@ -520,7 +524,14 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           child: Scaffold(
       backgroundColor: AppColors.cream,
-      body: SafeArea(child: _nav == 0 ? _circlesTab() : _meTab()),
+      body: SafeArea(
+        child: switch (_nav) {
+          0 => _circlesTab(),
+          1 => const PinsScreen(),
+          2 => const ActivityScreen(),
+          _ => _meTab(),
+        },
+      ),
       floatingActionButton: _nav == 0
           ? FloatingActionButton(
               backgroundColor: AppColors.orange,
@@ -554,8 +565,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _navItem(0, Icons.chat_bubble_outline, 'Circles'),
-                    _navItem(1, Icons.person_outline, 'Me'),
+                    _navItem(0, Icons.groups_rounded, 'Circles'),
+                    _navItem(1, Icons.push_pin_rounded, 'Pins'),
+                    _navItem(2, Icons.assignment_outlined, 'Log'),
+                    _navItem(3, Icons.person_outline, 'Me'),
                   ],
                 ),
               ),
@@ -575,7 +588,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return InkWell(
       onTap: () => setState(() => _nav = i),
       child: SizedBox(
-        width: 96,
+        width: 76,
         height: 64,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -623,8 +636,53 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surfaceLowest,
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            border: Border.all(color: AppColors.surfaceHigh),
+          ),
+          child: Row(
+            children: [
+              const IsoArt(asset: AppIso.battery, size: 52),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Health & Battery',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Text(
+                      'Keep background calls alive on Android',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
         _meTile(Icons.location_on_outlined, 'Location sharing',
             'Who sees you, accuracy, pause', _openPrivacy),
+        _meTile(Icons.auto_stories_outlined, 'Story Share',
+            '9:16 card · location hidden by default', () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const StoryShareScreen()),
+          );
+        }),
+        _meTile(Icons.palette_outlined, 'Design system & motion',
+            'Tokens, 3D icons, states & haptics demo', () {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const DesignDemoScreen()),
+          );
+        }),
         _meTile(Icons.auto_awesome_outlined, 'Replay intro',
             'View the 5-step quick tour', () {
           Navigator.of(context).push(
@@ -824,6 +882,83 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
+                ValueListenableBuilder<Ecosystem?>(
+                  valueListenable: Ecosystem.current,
+                  builder: (context, eco, _) {
+                    final (kicker, title, sub, asset) = switch (eco) {
+                      Ecosystem.ops => (
+                          'OPERATIONS LENS',
+                          'Field & Crowd Teams',
+                          'Zone check-ins, SOS alerts & incident log',
+                          AppIso.ops,
+                        ),
+                      Ecosystem.ride => (
+                          'RIDE LENS',
+                          'Cyclists & Bikers',
+                          'Hands-free voice, regroup & ride summary',
+                          AppIso.moto,
+                        ),
+                      null => (
+                          'CORE LENS',
+                          'Voice & Live Pins',
+                          'Instant PTT, offline DIGIPIN & safe zones',
+                          AppIso.core,
+                        ),
+                    };
+                    return AnimatedSwitcher(
+                      duration: AppMotion.adapt(context, AppMotion.normal),
+                      child: Container(
+                        key: ValueKey(kicker),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceLowest,
+                          borderRadius: BorderRadius.circular(AppRadii.lg),
+                          border: Border.all(color: AppColors.greenBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    kicker,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.green,
+                                      letterSpacing: 0.7,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    title,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    sub,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IsoArt(asset: asset, size: 68, float: true),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 LiquidSegmentBar(
                   labels: const ['All', 'People', 'Groups'],
                   selected: _tab,
