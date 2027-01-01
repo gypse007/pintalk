@@ -283,7 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openLiveTab() {
     if (CallSessionHub.hosted.value != null) {
-      CallSessionHub.restore();
+      CallSessionHub.resume();
       return;
     }
     if (_firstRoom != null) {

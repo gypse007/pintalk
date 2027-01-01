@@ -83,7 +83,7 @@ class _PinsScreenState extends State<PinsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Decoded $raw → ${decoded.latitude.toStringAsFixed(5)}, ${decoded.longitude.toStringAsFixed(5)}',
+          'Decoded $raw → ${decoded.lat.toStringAsFixed(5)}, ${decoded.lng.toStringAsFixed(5)}',
         ),
       ),
     );
