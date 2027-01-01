@@ -17,6 +17,7 @@ import 'calibration.dart';
 import 'digipin.dart';
 import 'digipin_ui.dart';
 import 'ecosystem.dart';
+import 'in_app_routing.dart';
 import 'backend.dart';
 import 'geofence.dart';
 import 'meetup.dart';
@@ -132,6 +133,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   String? _soloId;
   bool _sheetExpanded = false;
   ({String id, String label, LatLng point})? _navTarget;
+  InAppRoute? _activeRoute;
+  bool _routing = false;
+  RouteMode _routeMode = RouteMode.driving;
+  List<LatLng> _navWaypoints = const [];
   OpsIncident? _latestOpsBanner;
   DateTime? _latestOpsBannerAt;
   final Map<String, Fix> _others = <String, Fix>{};
@@ -1407,38 +1412,37 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _navigateTo(LatLng p, {List<LatLng> waypoints = const []}) async {
-    try {
-      final me = _me;
-      final args = <String, Object>{
-        'lat': p.latitude,
-        'lng': p.longitude,
-        if (me != null) 'originLat': me.lat,
-        if (me != null) 'originLng': me.lng,
-        if (waypoints.isNotEmpty)
-          'waypoints': [
-            for (final w in waypoints.take(8))
-              '${w.latitude},${w.longitude}',
-          ],
-      };
-      await _native.invokeMethod<void>('navigate', args);
-    } catch (_) {
-      _snack('Could not open a maps app.');
-    }
+  /// 100% in-app live road routing (never opens Google Maps / Apple Maps).
+  Future<void> _navigateTo(
+    LatLng p, {
+    List<LatLng> waypoints = const [],
+    String label = 'Destination',
+  }) async {
+    _startInAppNav('dest', label, p, waypoints: waypoints);
   }
 
-  void _startInAppNav(String id, String label, LatLng point) {
-    setState(() {
-      _navTarget = (id: id, label: label, point: point);
-      _follow = false;
-    });
+  Future<void> _fetchActiveRoute() async {
+    final target = _navTarget;
     final me = _me;
-    if (me != null && _mapReady) {
+    if (target == null || me == null) return;
+    setState(() => _routing = true);
+    final route = await InAppRouting.fetchRoute(
+      origin: me.point,
+      destination: target.point,
+      waypoints: _navWaypoints,
+      mode: _routeMode,
+    );
+    if (!mounted || _navTarget?.id != target.id) return;
+    setState(() {
+      _activeRoute = route;
+      _routing = false;
+    });
+    if (_mapReady && route.points.length >= 2) {
       try {
         _map.fitCamera(
           CameraFit.coordinates(
-            coordinates: [me.point, point],
-            padding: const EdgeInsets.fromLTRB(56, 120, 56, 260),
+            coordinates: route.points,
+            padding: const EdgeInsets.fromLTRB(48, 170, 48, 250),
             maxZoom: 17,
           ),
         );
@@ -1446,8 +1450,44 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Opens navigation options: in-app bearing guide, Google Maps to meet point
-  /// or person, or multi-stop route for groups.
+  void _startInAppNav(
+    String id,
+    String label,
+    LatLng point, {
+    List<LatLng> waypoints = const [],
+  }) {
+    setState(() {
+      _navTarget = (id: id, label: label, point: point);
+      _navWaypoints = waypoints;
+      _activeRoute = null;
+      _follow = false;
+    });
+    final me = _me;
+    if (me != null && _mapReady) {
+      try {
+        _map.fitCamera(
+          CameraFit.coordinates(
+            coordinates: [me.point, ...waypoints, point],
+            padding: const EdgeInsets.fromLTRB(56, 150, 56, 260),
+            maxZoom: 17,
+          ),
+        );
+      } catch (_) {}
+    }
+    _fetchActiveRoute();
+  }
+
+  void _stopInAppNav() {
+    setState(() {
+      _navTarget = null;
+      _navWaypoints = const [];
+      _activeRoute = null;
+      _routing = false;
+    });
+  }
+
+  /// Opens 100% in-app navigation picker: Meet Point, any live member, or
+  /// multi-stop route connecting everyone in the circle.
   void _navigate() {
     final meet = _meetPoint;
     showModalBottomSheet<void>(
@@ -1464,29 +1504,20 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 6, 20, 8),
               child: Text(
-                'Navigate',
+                'Navigate In-App',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
             ),
-            if (meet != null) ...[
+            if (meet != null)
               ListTile(
                 leading: const Icon(Icons.explore_rounded, color: AppColors.green),
-                title: const Text('Guide to Meet Point (In-App)'),
-                subtitle: Text(Digipin.encode(meet.latitude, meet.longitude) ?? ''),
+                title: const Text('Route to Meet Point'),
+                subtitle: Text(Digipin.encode(meet.latitude, meet.longitude) ?? 'Live road route'),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _startInAppNav('meet', 'Meet Point', meet);
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.directions, color: AppColors.orange),
-                title: const Text('Open Meet Point in Google Maps'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _navigateTo(meet);
-                },
-              ),
-            ],
             for (final e in _others.entries)
               ListTile(
                 leading: const Icon(Icons.person_pin_circle_rounded, color: AppColors.green),
@@ -1496,14 +1527,6 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                       ? (Digipin.encode(e.value.lat, e.value.lng) ?? 'Live pin')
                       : '${_distanceText(_metres(_me!.point, e.value.point))} · ${Digipin.encode(e.value.lat, e.value.lng) ?? ''}',
                 ),
-                trailing: IconButton(
-                  tooltip: 'Google Maps',
-                  icon: const Icon(Icons.open_in_new_rounded, size: 19),
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _navigateTo(e.value.point);
-                  },
-                ),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _startInAppNav(e.key, _nameOf(e.key), e.value.point);
@@ -1511,15 +1534,15 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               ),
             if (_others.length > 1)
               ListTile(
-                leading: const Icon(Icons.route_rounded, color: AppColors.ink),
-                title: const Text('Google Maps Multi-Stop (All Live)'),
-                subtitle: Text('Route via ${_others.length} people'),
+                leading: const Icon(Icons.route_rounded, color: AppColors.orange),
+                title: const Text('Multi-Stop Circle Route'),
+                subtitle: Text('Connect ${_others.length} live members in-app'),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   final pts = _others.values.map((f) => f.point).toList();
                   final dest = meet ?? pts.last;
                   final stops = meet != null ? pts : pts.sublist(0, pts.length - 1);
-                  _navigateTo(dest, waypoints: stops);
+                  _startInAppNav('group', 'Circle Route', dest, waypoints: stops);
                 },
               ),
           ],
@@ -2215,6 +2238,19 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       return;
     }
     _me = Fix(p.latitude, p.longitude, p.accuracy, DateTime.now());
+    final activeNav = _navTarget;
+    final prevRoute = _activeRoute;
+    if (activeNav != null && !_routing && prevRoute != null) {
+      final moved = Geolocator.distanceBetween(
+        prevRoute.origin.latitude,
+        prevRoute.origin.longitude,
+        p.latitude,
+        p.longitude,
+      );
+      if (moved > 45) {
+        _fetchActiveRoute();
+      }
+    }
     _sendFix();
     _autoFit();
     _checkArrivals();
@@ -3065,16 +3101,32 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     final double? lowAccuracy =
         (me != null && me.accuracy > 100) ? me.accuracy : null;
     final activeNav = _navTarget;
-    final navPolylines = (me != null && activeNav != null)
-        ? <Polyline>[
-            Polyline(
-              points: [me.point, activeNav.point],
-              color: AppColors.orange,
-              strokeWidth: 4,
-              pattern: const StrokePattern.dotted(),
-            ),
-          ]
-        : const <Polyline>[];
+    final activeRoute = _activeRoute;
+    final navPolylines = <Polyline>[
+      if (activeRoute != null && activeRoute.points.length >= 2) ...[
+        Polyline(
+          points: activeRoute.points,
+          color: Colors.white.withValues(alpha: 0.9),
+          strokeWidth: 8.5,
+        ),
+        Polyline(
+          points: activeRoute.points,
+          color: activeRoute.isOfflineFallback
+              ? AppColors.orange
+              : AppColors.green,
+          strokeWidth: 5,
+          pattern: activeRoute.isOfflineFallback
+              ? const StrokePattern.dotted()
+              : const StrokePattern.solid(),
+        ),
+      ] else if (me != null && activeNav != null)
+        Polyline(
+          points: [me.point, activeNav.point],
+          color: AppColors.orange,
+          strokeWidth: 4,
+          pattern: const StrokePattern.dotted(),
+        ),
+    ];
 
     return PopScope(
       canPop: !widget.hostedInBackground,
@@ -3273,6 +3325,33 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+          // Floating In-App Turn-by-Turn Navigation HUD (replaces Google/Apple Maps)
+          if (activeNav != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              top: MediaQuery.of(context).padding.top + 66,
+              child: InAppNavBanner(
+                targetLabel: activeNav.label,
+                route: activeRoute,
+                loading: _routing,
+                mode: _routeMode,
+                onModeChange: (m) {
+                  setState(() => _routeMode = m);
+                  _fetchActiveRoute();
+                },
+                onShowSteps: () {
+                  if (activeRoute != null) {
+                    showRouteStepsSheet(
+                      context,
+                      targetLabel: activeNav.label,
+                      route: activeRoute,
+                    );
+                  }
+                },
+                onStop: _stopInAppNav,
+              ),
+            ),
           // Right Floating 3D Isometric Spatial Rail (exact HTML `.map-iso-rail`)
           Positioned(
             right: 12,
@@ -3375,7 +3454,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                               ),
                               if (activeNav != null)
                                 TextButton(
-                                  onPressed: () => setState(() => _navTarget = null),
+                                  onPressed: _stopInAppNav,
                                   child: const Text('Clear'),
                                 ),
                               Tooltip(

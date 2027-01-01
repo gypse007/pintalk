@@ -5,15 +5,13 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'digipin.dart';
+import 'in_app_routing.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
-/// Navigation-friendly in-app OpenStreetMap + iD editor launcher.
-///
-/// Since `openstreetmap/iD` is a desktop/browser JavaScript editor, this
-/// screen keeps browsing, crosshair targeting, DIGIPIN decoding, layer
-/// switching, and navigation 100% native inside PinTalk, and opens the exact
-/// spot cleanly in OSM iD (`openstreetmap.org/edit?editor=id`) in one tap.
+/// 100% In-App OpenStreetMap browser + live OSRM turn-by-turn routing +
+/// optional OpenStreetMap iD editor launcher.
+/// Never opens Google Maps or Apple Maps.
 class OsmIdScreen extends StatefulWidget {
   const OsmIdScreen({super.key, this.initialCenter});
 
@@ -28,9 +26,14 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
 
   final MapController _map = MapController();
   late LatLng _center = widget.initialCenter ?? const LatLng(17.3850, 78.4867);
+  LatLng? _me;
   double _zoom = 16;
   int _layer = 0; // 0 Standard, 1 Topo, 2 Cycle
   bool _locating = false;
+
+  InAppRoute? _route;
+  bool _routing = false;
+  RouteMode _routeMode = RouteMode.driving;
 
   static const _layers = <(String, String)>[
     ('Standard', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
@@ -46,8 +49,7 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
       'https://www.openstreetmap.org/#map=${_zoom.round()}/'
       '${_center.latitude.toStringAsFixed(6)}/${_center.longitude.toStringAsFixed(6)}';
 
-  Future<void> _centerMe() async {
-    setState(() => _locating = true);
+  Future<LatLng?> _getLivePos() async {
     try {
       final pos = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
@@ -55,22 +57,67 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
           timeLimit: Duration(seconds: 10),
         ),
       );
-      final target = LatLng(pos.latitude, pos.longitude);
-      _map.move(target, 17);
-      if (mounted) {
-        setState(() {
-          _center = target;
-          _zoom = 17;
-          _locating = false;
-        });
-      }
+      final pt = LatLng(pos.latitude, pos.longitude);
+      if (mounted) setState(() => _me = pt);
+      return pt;
     } catch (_) {
-      if (mounted) {
-        setState(() => _locating = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not get your live location.')),
+      return _me;
+    }
+  }
+
+  Future<void> _centerMe() async {
+    setState(() => _locating = true);
+    final pt = await _getLivePos();
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (pt == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not get your live location.')),
+      );
+      return;
+    }
+    _map.move(pt, 17);
+    setState(() {
+      _center = pt;
+      _zoom = 17;
+    });
+  }
+
+  Future<void> _routeInApp() async {
+    HapticFeedback.selectionClick();
+    setState(() => _routing = true);
+    final origin = _me ?? await _getLivePos();
+    if (!mounted) return;
+    if (origin == null) {
+      setState(() => _routing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enable GPS to calculate a live in-app route.'),
+        ),
+      );
+      return;
+    }
+    final dest = _center;
+    final route = await InAppRouting.fetchRoute(
+      origin: origin,
+      destination: dest,
+      mode: _routeMode,
+    );
+    if (!mounted) return;
+    setState(() {
+      _route = route;
+      _routing = false;
+    });
+    if (route.points.length >= 2) {
+      try {
+        _map.fitCamera(
+          CameraFit.coordinates(
+            coordinates: route.points,
+            padding: const EdgeInsets.fromLTRB(48, 170, 48, 250),
+            maxZoom: 17,
+          ),
         );
-      }
+      } catch (_) {}
     }
   }
 
@@ -85,22 +132,6 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
         const SnackBar(
           content: Text('OSM iD link copied. Open it in your browser to edit.'),
         ),
-      );
-    }
-  }
-
-  Future<void> _navigateHere() async {
-    HapticFeedback.selectionClick();
-    try {
-      await _channel.invokeMethod<bool>('navigate', {
-        'lat': _center.latitude,
-        'lng': _center.longitude,
-      });
-    } catch (_) {
-      await Clipboard.setData(ClipboardData(text: _osmViewUrl));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Map link copied to clipboard.')),
       );
     }
   }
@@ -124,6 +155,8 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
   @override
   Widget build(BuildContext context) {
     final pin = Digipin.encode(_center.latitude, _center.longitude) ?? '---';
+    final route = _route;
+
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: Stack(
@@ -144,21 +177,70 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
                 urlTemplate: _layers[_layer].$2,
                 userAgentPackageName: 'app.circles.talkloc',
               ),
+              if (route != null && route.points.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: route.points,
+                      color: Colors.white.withValues(alpha: 0.9),
+                      strokeWidth: 8.5,
+                    ),
+                    Polyline(
+                      points: route.points,
+                      color: route.isOfflineFallback
+                          ? AppColors.orange
+                          : AppColors.green,
+                      strokeWidth: 5,
+                      pattern: route.isOfflineFallback
+                          ? const StrokePattern.dotted()
+                          : const StrokePattern.solid(),
+                    ),
+                  ],
+                ),
+              MarkerLayer(
+                markers: [
+                  if (_me != null)
+                    Marker(
+                      point: _me!,
+                      width: 24,
+                      height: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.orange,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                      ),
+                    ),
+                  if (route != null)
+                    Marker(
+                      point: route.destination,
+                      width: 36,
+                      height: 36,
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        size: 36,
+                        color: AppColors.green,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
 
           // Center crosshair target
-          const IgnorePointer(
-            child: Center(
-              child: Icon(
-                Icons.add_circle_outline_rounded,
-                size: 38,
-                color: AppColors.orange,
+          if (route == null)
+            const IgnorePointer(
+              child: Center(
+                child: Icon(
+                  Icons.add_circle_outline_rounded,
+                  size: 38,
+                  color: AppColors.orange,
+                ),
               ),
             ),
-          ),
 
-          // Top floating bar
+          // Top bar
           Positioned(
             top: MediaQuery.of(context).padding.top + 10,
             left: 12,
@@ -242,6 +324,34 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
             ),
           ),
 
+          // Live In-App Turn-by-Turn HUD when routing
+          if (route != null || _routing)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 62,
+              left: 12,
+              right: 12,
+              child: InAppNavBanner(
+                targetLabel: pin,
+                route: route,
+                loading: _routing,
+                mode: _routeMode,
+                onModeChange: (m) {
+                  setState(() => _routeMode = m);
+                  _routeInApp();
+                },
+                onShowSteps: () {
+                  if (route != null) {
+                    showRouteStepsSheet(
+                      context,
+                      targetLabel: pin,
+                      route: route,
+                    );
+                  }
+                },
+                onStop: () => setState(() => _route = null),
+              ),
+            ),
+
           // Bottom Navigation + OSM iD Sheet
           Positioned(
             left: 0,
@@ -276,7 +386,7 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'OPENSTREETMAP · iD EDITOR',
+                              '100% IN-APP MAP & ROUTING',
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
@@ -303,7 +413,7 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Move the crosshair over any road, trail, or landmark to navigate or open it directly in OpenStreetMap iD.',
+                    'Move the crosshair to any spot for live road routing right inside PinTalk — no external maps app needed.',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,
@@ -315,22 +425,22 @@ class _OsmIdScreenState extends State<OsmIdScreen> {
                     children: [
                       Expanded(
                         child: TactilePress(
-                          onTap: _navigateHere,
+                          onTap: _routing ? null : _routeInApp,
                           child: Container(
                             height: 46,
                             decoration: BoxDecoration(
                               color: AppColors.green,
                               borderRadius: BorderRadius.circular(14),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.near_me_rounded,
+                                const Icon(Icons.near_me_rounded,
                                     size: 17, color: Colors.white),
-                                SizedBox(width: 6),
+                                const SizedBox(width: 6),
                                 Text(
-                                  'Navigate',
-                                  style: TextStyle(
+                                  _routing ? 'Routing…' : 'Route Here',
+                                  style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w700,
