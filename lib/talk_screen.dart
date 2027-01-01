@@ -159,6 +159,8 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
   String? _lastFitError;
   bool _sharingLocation = false;
   bool _leaving = false;
+  bool _cockpitOpen = false;
+  bool _sosOverlayOpen = false;
   bool _connecting = false;
   bool _connectedOnce = false;
   bool _giveUp = false;
@@ -3273,6 +3275,38 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+          // Right Floating 3D Isometric Spatial Rail (exact HTML `.map-iso-rail`)
+          Positioned(
+            right: 12,
+            top: MediaQuery.of(context).padding.top + 116,
+            child: Column(
+              children: [
+                _isoRailBtn(
+                  asset: AppIso.digipin,
+                  badge: 'PIN',
+                  onTap: () => showDigipinLookupSheet(context),
+                ),
+                const SizedBox(height: 10),
+                _isoRailBtn(
+                  asset: AppIso.safezone,
+                  badge: 'ZONES',
+                  onTap: _showSafeZonesSheet,
+                ),
+                const SizedBox(height: 10),
+                _isoRailBtn(
+                  icon: Icons.speed_rounded,
+                  badge: 'NUMS',
+                  onTap: () => setState(() => _cockpitOpen = true),
+                ),
+                const SizedBox(height: 10),
+                _isoRailBtn(
+                  icon: Icons.center_focus_strong_rounded,
+                  badge: 'FIT',
+                  onTap: _fitNow,
+                ),
+              ],
+            ),
+          ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
@@ -3282,11 +3316,26 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 20,
                 MediaQuery.of(context).padding.bottom + 14,
               ),
-              decoration: const BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                boxShadow: [
-                  BoxShadow(color: Color(0x221B1C19), blurRadius: 24, offset: Offset(0, -4)),
+              decoration: BoxDecoration(
+                color: Ecosystem.current.value == Ecosystem.ride
+                    ? (RideKind.current.value == RideKind.bike
+                        ? const Color(0xFF161D1A)
+                        : (RideKind.current.value == RideKind.trek
+                            ? const Color(0xFF0E2B22)
+                            : AppColors.cream))
+                    : (Ecosystem.isOps ? const Color(0xFFF4F6F5) : AppColors.cream),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                border: Ecosystem.isOps
+                    ? const Border(
+                        top: BorderSide(color: AppColors.callBar, width: 2),
+                      )
+                    : null,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x28151B18),
+                    blurRadius: 28,
+                    offset: Offset(0, -8),
+                  ),
                 ],
               ),
               child: Column(
@@ -3727,20 +3776,27 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                       ),
                       const SizedBox(width: 18),
                       Flexible(
-                        child: HoldSosButton(
-                          label: 'SOS',
-                          onTrigger: _sendOpsSos,
+                        child: ConicSosButton(
+                          label: 'Hold SOS',
+                          onTrigger: () {
+                            _sendOpsSos();
+                            if (mounted) {
+                              setState(() => _sosOverlayOpen = true);
+                            }
+                          },
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  LiveVoiceWaveform(active: _talking || _handsFree),
+                  const SizedBox(height: 4),
                   Text(
                     _handsFree
                         ? 'Hands-free · mic is open'
                         : (_talking ? 'Release or tap to stop' : 'Tap to talk · hold to PTT'),
                     style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.muted,
                     ),
@@ -3749,9 +3805,395 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+          // Big Numbers Cockpit Overlay (exact HTML `.cockpit-overlay`)
+          if (_cockpitOpen)
+            Positioned.fill(
+              child: Container(
+                color: AppColors.cream,
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  MediaQuery.of(context).padding.top + 28,
+                  24,
+                  MediaQuery.of(context).padding.bottom + 28,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'LIVE TELEMETRY',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.9,
+                            color: AppColors.inkSubtle,
+                          ),
+                        ),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          onPressed: () => setState(() => _cockpitOpen = false),
+                          child: const Text('Show map',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _cockpitStat(
+                          'TIME',
+                          _ride.formattedElapsed(),
+                          '',
+                          large: true,
+                        ),
+                        _cockpitStat(
+                          'AVG SPEED',
+                          _ride.avgSpeedKmh().toStringAsFixed(1),
+                          'km/h',
+                        ),
+                        _cockpitStat(
+                          'DISTANCE',
+                          _ride.distanceKm.toStringAsFixed(2),
+                          'km',
+                        ),
+                        _cockpitStat(
+                          'GAP TO LEAD',
+                          distance == '-' ? '0 m' : distance,
+                          '',
+                          color: AppColors.greenDark,
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _cockpitCircleBtn(
+                          icon: Icons.stop_rounded,
+                          onTap: () {
+                            _ride.stop();
+                            setState(() => _cockpitOpen = false);
+                          },
+                        ),
+                        TactilePress(
+                          onTap: () {
+                            setState(() {
+                              _ride.active
+                                  ? _ride.pause()
+                                  : _ride.start();
+                            });
+                          },
+                          child: Container(
+                            width: 78,
+                            height: 78,
+                            decoration: const BoxDecoration(
+                              color: AppColors.orange,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0x55B32B00),
+                                  blurRadius: 24,
+                                  offset: Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              _ride.active
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 36,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        _cockpitCircleBtn(
+                          icon: Icons.location_on_rounded,
+                          onTap: () {
+                            if (me != null) _confirmMeet(me.point);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          // Full-Screen Terracotta SOS Overlay (exact HTML `.sos-overlay`)
+          if (_sosOverlayOpen)
+            Positioned.fill(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFB32B00), Color(0xFF7F1D00)],
+                  ),
+                ),
+                padding: EdgeInsets.fromLTRB(
+                  22,
+                  MediaQuery.of(context).padding.top + 36,
+                  22,
+                  MediaQuery.of(context).padding.bottom + 28,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      children: [
+                        Container(
+                          width: 68,
+                          height: 68,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.emergency_rounded,
+                            color: Colors.white,
+                            size: 36,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'SOS Alert Broadcast',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Your live pin & DIGIPIN were sent to everyone in this room.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.86),
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      children: [
+                        _sosAckCard('Voice channel', 'Priority open'),
+                        const SizedBox(height: 10),
+                        _sosAckCard(
+                          'Room members',
+                          '$liveCount notified',
+                        ),
+                        const SizedBox(height: 10),
+                        _sosAckCard(
+                          'GPS accuracy',
+                          me == null ? 'Acquiring…' : '±${me.accuracy.round()} m',
+                        ),
+                      ],
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.orangeDark,
+                        ),
+                        onPressed: () =>
+                            setState(() => _sosOverlayOpen = false),
+                        child: const Text(
+                          "I'm safe — Resolve SOS",
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
       ),
     );
   }
+
+  Widget _isoRailBtn({
+    String? asset,
+    IconData? icon,
+    required String badge,
+    required VoidCallback onTap,
+  }) =>
+      TactilePress(
+        onTap: onTap,
+        child: SizedBox(
+          width: 48,
+          height: 54,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.ink.withValues(alpha: 0.08),
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x18151B18),
+                      blurRadius: 10,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: asset != null
+                      ? IsoArt(asset: asset, size: 32)
+                      : Icon(icon, size: 21, color: AppColors.ink),
+                ),
+              ),
+              Positioned(
+                bottom: 0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.callBar,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    badge,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _cockpitStat(
+    String label,
+    String value,
+    String unit, {
+    bool large = false,
+    Color color = AppColors.ink,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                color: AppColors.inkSubtle,
+              ),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  value,
+                  style: tabularStyle(
+                    TextStyle(
+                      fontSize: large ? 48 : 36,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.4,
+                      color: color,
+                      height: 1.05,
+                    ),
+                  ),
+                ),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    unit,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSubtle,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      );
+
+  Widget _cockpitCircleBtn({
+    required IconData icon,
+    required VoidCallback onTap,
+  }) =>
+      TactilePress(
+        onTap: onTap,
+        child: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.border, width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x14151B18),
+                blurRadius: 10,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Icon(icon, color: AppColors.ink, size: 22),
+        ),
+      );
+
+  Widget _sosAckCard(String title, String value) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              value,
+              style: tabularStyle(
+                const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 }

@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'ecosystem.dart';
+import 'auth_screens.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
-/// 5-screen visual-first onboarding flow for PinTalk.
+/// 5-screen 3D isometric onboarding flow matching the HTML studio prototype.
 ///
 /// Stored once via `SharedPreferences` key `onboarding_done`. Users can also
 /// replay it anytime from the `Me` tab.
@@ -39,8 +39,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _pages = PageController();
   int _index = 0;
-  int _demoSolo = 1; // Interactive preview on Slide 3
-
+  String _selectedLens = LensPickGrid.currentLensKey();
   static const int _total = 5;
 
   @override
@@ -51,6 +50,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _finish() async {
     HapticFeedback.mediumImpact();
+    await LensPickGrid.applyLens(LensSpec.fromKey(_selectedLens));
     await OnboardingScreen.markDone();
     if (mounted) widget.onFinished();
   }
@@ -63,38 +63,42 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     _pages.nextPage(
       duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
+      curve: AppMotion.spring,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final isLast = _index == _total - 1;
+    final reduce = AppMotion.reduced(context);
+
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
         child: Column(
           children: [
-            // Top bar: brand + step counter + Skip
+            // Minimal header
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 14, 4),
+              padding: const EdgeInsets.fromLTRB(18, 10, 14, 0),
               child: Row(
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    width: 30,
+                    height: 30,
+                    padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
-                      color: AppColors.orange,
-                      borderRadius: BorderRadius.circular(11),
+                      color: AppColors.green,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.mic, color: Colors.white, size: 19),
+                    child: Image.asset(AppIso.core, fit: BoxFit.contain),
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 8),
                   const Text(
                     'PinTalk',
                     style: TextStyle(
-                      fontSize: 18,
+                      fontSize: 16,
                       fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
                       color: AppColors.ink,
                     ),
                   ),
@@ -105,8 +109,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       child: const Text(
                         'Skip',
                         style: TextStyle(
-                          color: AppColors.muted,
                           fontWeight: FontWeight.w700,
+                          color: AppColors.inkSubtle,
                         ),
                       ),
                     ),
@@ -114,103 +118,228 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ),
             ),
 
-            // 5-page carousel
+            // 5 slides
             Expanded(
               child: PageView(
                 controller: _pages,
                 onPageChanged: (i) => setState(() => _index = i),
                 children: [
-                  _slide(
-                    step: '1 / 5',
-                    title: 'Talk & see live pins\non one screen',
+                  _SlideShell(
+                    isoAsset: AppIso.core,
+                    kicker: 'PERSISTENT VOICE',
+                    title: 'Talk & see live pins together',
                     body:
-                        'Hold or tap to talk with zero typing. Your group stays '
-                        'on the map while you move.',
-                    visual: _voiceMapVisual(),
+                        'Hold to talk in any circle with live GPS. Press Back anytime — your voice stays alive in the floating pill.',
+                    card: _MiniPreviewRow(
+                      items: const [
+                        (Icons.mic_rounded, 'Hold PTT', 'Live Opus'),
+                        (Icons.lock_rounded, '2× Tap', 'VOX Lock'),
+                        (Icons.chevron_left_rounded, 'Back', 'Keeps Call'),
+                      ],
+                    ),
                   ),
-                  _slide(
-                    step: '2 / 5',
-                    title: 'Back never drops\nyour call',
+                  _SlideShell(
+                    isoAsset: AppIso.digipin,
+                    kicker: 'ZERO SIGNAL NEEDED',
+                    title: 'Offline 4m × 4m DIGIPIN',
                     body:
-                        'Minimize into the compact call bar or swipe the '
-                        'floating Dynamic Island while using any other app.',
-                    visual: _backgroundCallVisual(),
+                        'Turn any exact spot into a short, shareable postal grid code. Copy, decode, and navigate without mobile data.',
+                    card: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'OFFLINE PIN',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
+                                  color: AppColors.inkSubtle,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '495-64P-L3L4',
+                                style: tabularStyle(
+                                  const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.greenDark,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const CopyDigipinButton(code: '495-64P-L3L4'),
+                        ],
+                      ),
+                    ),
                   ),
-                  _slide(
-                    step: '3 / 5',
-                    title: 'Mute anyone or\nisolate one voice',
+                  _SlideShell(
+                    isoAsset: AppIso.safezone,
+                    kicker: 'GEOFENCES & SAFETY',
+                    title: 'Safe Zones & Hold SOS',
                     body:
-                        'In circles of up to 8, silence noisy mics or focus on '
-                        'a single teammate. Tap a dot below to preview.',
-                    visual: _groupAudioVisual(),
+                        'Draw circular safe zones around gates, camps, or trails. Hold SOS for 1.1s to alert everyone with live Ack tracking.',
+                    card: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.sosTint,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFE7B7A8)),
+                      ),
+                      child: Row(
+                        children: const [
+                          Icon(Icons.shield_outlined,
+                              color: AppColors.orange, size: 22),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Prevent accidental triggers — ring fills smoothly while holding.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.onSosTint,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  _slide(
-                    step: '4 / 5',
-                    title: 'Safe zones & offline\nDIGIPIN sharing',
+                  _SlideShell(
+                    isoAsset: AppIso.ops,
+                    kicker: 'BUILT FOR MOVEMENT',
+                    title: 'One app, 5 morphing lenses',
                     body:
-                        'Long-press the map to create geofence alerts, guide '
-                        'in-app with live bearings, or share 4 m DIGIPIN codes.',
-                    visual: _geofenceDigipinVisual(),
+                        'Switch seamlessly between Core, Operations, Cycling, Motorbike (dark glove mode), and Run/Trek without changing apps.',
+                    card: _MiniPreviewRow(
+                      items: const [
+                        (Icons.support_agent_rounded, 'Ops', 'Logs'),
+                        (Icons.two_wheeler_rounded, 'Moto', 'Dark PTT'),
+                        (Icons.hiking_rounded, 'Trek', 'Crumbs'),
+                      ],
+                    ),
                   ),
-                  _slide(
-                    step: '5 / 5',
-                    title: 'Pick your PinTalk\nlens to start',
-                    body:
-                        'Same instant voice & live map — switch lenses anytime '
-                        'from the top pill on Circles.',
-                    visual: _lensPickerVisual(),
+                  // Slide 5: Real 3D Isometric Lens Picker
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                    child: Column(
+                      children: [
+                        IsoHeroStage(
+                          isoAsset: LensSpec.fromKey(_selectedLens).isoAsset,
+                          size: 148,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Pick your starting lens',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'You can switch ecosystems anytime right from the Circles header.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.45,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        LensPickGrid(
+                          selectedKey: _selectedLens,
+                          onSelect: (lens) =>
+                              setState(() => _selectedLens = lens.key),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
 
-            // Bottom progress dots + Next / Get Started button
+            // Dots + CTA
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+              child: Column(
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       for (var i = 0; i < _total; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          margin: const EdgeInsets.only(right: 6),
-                          width: i == _index ? 24 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: i == _index
-                                ? AppColors.orange
-                                : AppColors.surfaceHighest,
-                            borderRadius: BorderRadius.circular(999),
+                        GestureDetector(
+                          onTap: () => _pages.animateToPage(
+                            i,
+                            duration: const Duration(milliseconds: 260),
+                            curve: AppMotion.spring,
+                          ),
+                          child: AnimatedContainer(
+                            duration: Duration(milliseconds: reduce ? 0 : 240),
+                            curve: AppMotion.spring,
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: i == _index ? 22 : 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: i == _index
+                                  ? AppColors.green
+                                  : AppColors.border,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
                           ),
                         ),
                     ],
                   ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor:
-                          isLast ? AppColors.green : AppColors.orange,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 14,
+                  const SizedBox(height: 14),
+                  TactilePress(
+                    onTap: _next,
+                    child: Container(
+                      height: 50,
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: AppColors.green,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x380E6B5B),
+                            blurRadius: 18,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                    onPressed: _next,
-                    icon: Icon(
-                      isLast
-                          ? Icons.check_rounded
-                          : Icons.arrow_forward_rounded,
-                      size: 19,
-                    ),
-                    label: Text(
-                      isLast ? 'Get started' : 'Next',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              isLast ? 'Enter Circles' : 'Continue',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(Icons.arrow_forward_rounded,
+                                color: Colors.white, size: 17),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -222,459 +351,124 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     );
   }
+}
 
-  Widget _slide({
-    required String step,
-    required String title,
-    required String body,
-    required Widget visual,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+class _SlideShell extends StatelessWidget {
+  const _SlideShell({
+    required this.isoAsset,
+    required this.kicker,
+    required this.title,
+    required this.body,
+    required this.card,
+  });
+
+  final String isoAsset;
+  final String kicker;
+  final String title;
+  final String body;
+  final Widget card;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Center(child: visual),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.sand,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              step,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: AppColors.muted,
-                letterSpacing: 0.6,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
+          IsoHeroStage(isoAsset: isoAsset, size: 190),
+          const SizedBox(height: 14),
           Text(
-            title,
-            style: const TextStyle(
-              fontSize: 28,
-              height: 1.12,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            body,
-            style: const TextStyle(
-              fontSize: 15,
-              height: 1.42,
-              color: AppColors.muted,
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
-    );
-  }
-
-  // Slide 1 visual: live radar card with pulsing pins
-  Widget _voiceMapVisual() {
-    return Container(
-      width: double.infinity,
-      height: 280,
-      decoration: BoxDecoration(
-        color: AppColors.greenSoft,
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: AppColors.green.withValues(alpha: 0.16)),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 210,
-            height: 210,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.green.withValues(alpha: 0.18)),
-            ),
-          ),
-          Container(
-            width: 132,
-            height: 132,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.green.withValues(alpha: 0.28)),
-            ),
-          ),
-          Positioned(
-            top: 48,
-            left: 62,
-            child: _miniAvatar('RK', AppColors.green, '420 m'),
-          ),
-          Positioned(
-            bottom: 58,
-            right: 54,
-            child: _miniAvatar('AN', AppColors.ink, '680 m'),
-          ),
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: AppColors.orange,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.orange.withValues(alpha: 0.28),
-                  spreadRadius: 12,
-                ),
-              ],
-            ),
-            child: const Icon(Icons.mic, color: Colors.white, size: 32),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Slide 2 visual: Dynamic Island pill + Mini Call Bar
-  Widget _backgroundCallVisual() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 280,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          decoration: BoxDecoration(
-            color: const Color(0xFF111716),
-            borderRadius: BorderRadius.circular(28),
-            boxShadow: const [
-              BoxShadow(color: Color(0x3314201F), blurRadius: 20, offset: Offset(0, 8)),
-            ],
-          ),
-          child: const Row(
-            children: [
-              PulseOrb(color: Color(0xFF34D399), size: 9),
-              SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  'Weekend Crew · 420 m',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                '1/3',
-                style: TextStyle(
-                  color: Color(0xFF9DE6CF),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.ink,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Row(
-            children: [
-              const PulseOrb(color: AppColors.orange, size: 9),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Rahul speaking',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                    Text(
-                      'Minimized · audio & GPS live',
-                      style: TextStyle(
-                        color: Color(0xB3FFFFFF),
-                        fontSize: 11.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  color: AppColors.orange,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.mic, color: Colors.white, size: 18),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFB3261E),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 18),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Slide 3 visual: interactive voice isolation preview
-  Widget _groupAudioVisual() {
-    final people = const [('AR', 'Aarav'), ('PR', 'Priya'), ('NK', 'Nikhil'), ('DV', 'Divya')];
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFECE9E1)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (var i = 0; i < people.length; i++)
-                TactilePress(
-                  onTap: () => setState(() => _demoSolo = i),
-                  child: Column(
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 54,
-                        height: 54,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _demoSolo == i
-                              ? AppColors.orange
-                              : AppColors.sand,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _demoSolo == i
-                                ? AppColors.orangeDark
-                                : Colors.transparent,
-                            width: 2.5,
-                          ),
-                        ),
-                        child: Text(
-                          people[i].$1,
-                          style: TextStyle(
-                            color: _demoSolo == i
-                                ? Colors.white
-                                : AppColors.muted,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        people[i].$2,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: _demoSolo == i
-                              ? FontWeight.w800
-                              : FontWeight.w500,
-                          color: _demoSolo == i
-                              ? AppColors.ink
-                              : AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: AppColors.greenSoft,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.graphic_eq_rounded, size: 17, color: AppColors.green),
-                const SizedBox(width: 7),
-                Text(
-                  'Voice isolated: ${people[_demoSolo].$2} only',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.green,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Slide 4 visual: Geofence ring + clickable DIGIPIN
-  Widget _geofenceDigipinVisual() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: AppColors.sand,
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 132,
-            height: 132,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: const Color(0x1F0B6B5D),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: AppColors.green,
-                width: 2,
-              ),
-            ),
-            child: const Icon(
-              Icons.radar_rounded,
-              color: AppColors.green,
-              size: 46,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.green.withValues(alpha: 0.3)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.grid_3x3_rounded, size: 16, color: AppColors.green),
-                SizedBox(width: 6),
-                Text(
-                  '39J-49L-L8T4',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.green,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                SizedBox(width: 8),
-                Icon(Icons.share_rounded, size: 16, color: AppColors.muted),
-                SizedBox(width: 6),
-                Icon(Icons.near_me_rounded, size: 16, color: AppColors.orange),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'Offline 4 m × 4 m code · Copy, share, or guide',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.muted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Slide 5 visual: live Lens selector (Core / Operations / Ride)
-  Widget _lensPickerVisual() {
-    return ValueListenableBuilder<Ecosystem?>(
-      valueListenable: Ecosystem.current,
-      builder: (context, chosen, _) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          EcoCard(
-            title: 'Core',
-            subtitle: 'Minimal voice, live map & safe zones',
-            icon: Icons.radar_rounded,
-            selected: chosen == null,
-            onTap: () => Ecosystem.choose(null),
-          ),
-          const SizedBox(height: 10),
-          for (final e in Ecosystem.values) ...[
-            EcoCard(
-              title: e.title,
-              subtitle: e.who,
-              icon: e.icon,
-              selected: chosen == e,
-              onTap: () => Ecosystem.choose(e),
-            ),
-            const SizedBox(height: 10),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _miniAvatar(String initials, Color color, String dist) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 46,
-          height: 46,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 3),
-          ),
-          child: Text(
-            initials,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: 13,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            dist,
+            kicker,
             style: const TextStyle(
               fontSize: 10.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.9,
+              color: AppColors.green,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.6,
               color: AppColors.ink,
             ),
           ),
-        ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(
+              body,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13.5,
+                height: 1.48,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          card,
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniPreviewRow extends StatelessWidget {
+  const _MiniPreviewRow({required this.items});
+
+  final List<(IconData, String, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(items[i].$1,
+                        size: 18, color: AppColors.greenDark),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    items[i].$2,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    items[i].$3,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: AppColors.inkSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

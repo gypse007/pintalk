@@ -6,44 +6,48 @@ import 'package:flutter/material.dart';
 /// spatial/location trust, Burnt Terracotta secondary for active voice & PTT,
 /// deep charcoal-slate Mini Call Bar, and crisp tonal surface steps.
 class AppColors {
-  // Brand & semantic accents
-  static const green = Color(0xFF0E6B5B); // Primary — Forest Teal
-  static const greenDark = Color(0xFF005144);
-  static const greenSoft = Color(0xFFDCECE8); // teal-tint
-  static const greenBorder = Color(0xFFB4D8D0);
-  static const onGreenSoft = Color(0xFF0A4D41);
+  // Brand & semantic accents (exact HTML studio tokens)
+  static const green = Color(0xFF0E6B5B); // --teal
+  static const greenDark = Color(0xFF094F43); // --teal-dark
+  static const greenSoft = Color(0xFFE3F1EE); // --teal-tint
+  static const greenBorder = Color(0xFFB4D8D0); // --teal-border
+  static const onGreenSoft = Color(0xFF094F43);
+  static const mint = Color(0xFF6EE7B7);
+  static const liveGreen = Color(0xFF10B981);
 
-  static const orange = Color(0xFFB32B00); // Secondary — Burnt Terracotta
-  static const orangeDark = Color(0xFF8C1810);
+  static const orange = Color(0xFFB32B00); // --terra
+  static const orangeDark = Color(0xFF8A2100); // --terra-dark
   static const orangeBright = Color(0xFFFD5F35);
   static const terracottaHalo = Color(0xFFF3D5CB);
   static const onTerracottaHalo = Color(0xFF6E1A00);
 
-  static const amber = Color(0xFFD97706);
-  static const amberSoft = Color(0xFFF4ECD6); // amber-tint
-  static const amberInk = Color(0xFF573E00);
-  static const sosTint = Color(0xFFF9E3DB);
-  static const onSosTint = Color(0xFF8C1810);
-  static const avatarIndigo = Color(0xFF2E4374);
+  static const amber = Color(0xFFD97706); // --amber
+  static const amberSoft = Color(0xFFFEF3C7); // --amber-tint
+  static const amberInk = Color(0xFF92400E);
+  static const sosTint = Color(0xFFFBEAE5); // --terra-tint
+  static const onSosTint = Color(0xFF8A2100);
+  static const avatarIndigo = Color(0xFF233862);
 
   // Persistent call bar / dark cockpit HUD
-  static const callBar = Color(0xFF19201D);
-  static const callBarSurface = Color(0xFF242E2A);
-  static const callBarMuted = Color(0xFFA9B3AE);
+  static const callBar = Color(0xFF19201D); // --charcoal
+  static const callBarSurface = Color(0xFF242E2A); // --charcoal-2
+  static const callBarMuted = Color(0xFFA6B3AD);
+  static const navInactive = Color(0xFFB8C4BE);
 
-  // Warm cream & stone tonal surfaces (light mode outdoor daylight)
-  static const cream = Color(0xFFFBF9F3); // background / surface
-  static const surfaceLowest = Color(0xFFFFFFFF);
+  // Warm cream & stone tonal surfaces (exact HTML tokens)
+  static const cream = Color(0xFFFBF9F3); // --cream
+  static const surfaceLowest = Color(0xFFFFFFFF); // --surface
   static const surfaceLow = Color(0xFFF5F3EE);
-  static const sand = Color(0xFFF0EEE8); // surface-container
-  static const surfaceHigh = Color(0xFFEAE8E2);
-  static const surfaceHighest = Color(0xFFE4E2DD);
+  static const sand = Color(0xFFEFECE3); // --track
+  static const surfaceHigh = Color(0xFFE4DFD2); // --line
+  static const surfaceHighest = Color(0xFFD3CEC0);
 
   // Ink & outlines
-  static const ink = Color(0xFF1B1C19); // on-surface
-  static const muted = Color(0xFF3F4946); // on-surface-variant
+  static const ink = Color(0xFF151B18); // --ink
+  static const muted = Color(0xFF4A544F); // --ink-2
+  static const inkSubtle = Color(0xFF6C7570); // --ink-3
   static const outline = Color(0xFF6F7975);
-  static const border = Color(0xFFBEC9C4); // outline-variant
+  static const border = Color(0xFFE4DFD2); // --line
 }
 
 /// Consistent spacing scale (4 dp base grid).
