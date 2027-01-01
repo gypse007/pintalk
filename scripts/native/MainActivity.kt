@@ -165,6 +165,15 @@ class MainActivity : FlutterActivity() {
                         result.error("navigate", e.toString(), null)
                     }
                 }
+                "openUrl" -> {
+                    try {
+                        val url = call.arguments as? String ?: ""
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("openUrl", e.toString(), null)
+                    }
+                }
                 "shareText" -> {
                     try {
                         val text = call.arguments as? String ?: ""

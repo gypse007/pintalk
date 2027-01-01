@@ -1242,14 +1242,14 @@ class FloatingPillNav extends StatelessWidget {
     required this.onSelect,
   });
 
-  final int selected; // 0 Circles, 1 Live, 2 Pins, 3 Log, 4 Me
+  final int selected; // 0 Home, 1 Circles, 2 Live, 3 Pins, 4 Me
   final ValueChanged<int> onSelect;
 
   static const _items = <(IconData, String)>[
-    (Icons.podcasts_rounded, 'Circles'),
+    (Icons.home_rounded, 'Home'),
+    (Icons.groups_2_rounded, 'Circles'),
     (Icons.map_rounded, 'Live'),
     (Icons.tag_rounded, 'Pins'),
-    (Icons.show_chart_rounded, 'Log'),
     (Icons.person_outline_rounded, 'Me'),
   ];
 

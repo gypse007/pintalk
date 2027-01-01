@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'auth_screens.dart';
 import 'backend.dart';
 import 'call_session.dart';
+import 'calibration.dart';
 import 'ecosystem.dart';
 import 'firebase_setup.dart';
 import 'onboarding_screen.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   await Privacy.load();
   await Ecosystem.load();
   await RideKind.load();
+  await DistanceCalibration.load();
   final onboardingDone = await OnboardingScreen.isDone();
   FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
   runApp(PinTalkApp(showOnboarding: !onboardingDone));

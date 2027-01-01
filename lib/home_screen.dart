@@ -8,10 +8,12 @@ import 'activity_screen.dart';
 import 'auth_screens.dart';
 import 'backend.dart';
 import 'call_session.dart';
+import 'calibration.dart';
 import 'design_demo_screen.dart';
 import 'ecosystem.dart';
 import 'new_circle_screen.dart';
 import 'onboarding_screen.dart';
+import 'osm_id_screen.dart';
 import 'pins_screen.dart';
 import 'privacy.dart';
 import 'privacy_screen.dart';
@@ -23,8 +25,9 @@ import 'talk_screen.dart';
 import 'theme.dart';
 import 'ui/tactile.dart';
 
-/// PinTalk main hub: Circles, Live launcher, Pins & Zones, Activity Log, and Me.
-/// Matches the 7-screen HTML studio design system faithfully.
+/// PinTalk shell with decoupled pages:
+/// 0 Home (command dashboard), 1 Circles (clean directory), 2 Live (room),
+/// 3 Pins (DIGIPIN & Safe Zones), 4 Me (all settings, calibration & tools).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.profile});
 
@@ -38,8 +41,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, dynamic> get profile => widget.profile;
   StreamSubscription<MissedCallNotice>? _missedSub;
 
-  int _tab = 0; // 0 All, 1 People, 2 Groups
-  int _nav = 0; // 0 Circles, 1 Live, 2 Pins, 3 Log, 4 Me
+  int _tab = 0; // Circles filter: 0 All, 1 People, 2 Groups
+  int _nav = 0; // 0 Home, 1 Circles, 2 Live, 3 Pins, 4 Me
   bool _searching = false;
   String? _holdingId;
   int _accIdx = 1; // 0 Precise, 1 Balanced, 2 Saver
@@ -67,6 +70,51 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   LensSpec get _activeLens => LensSpec.fromKey(LensPickGrid.currentLensKey());
+
+  String get _firstName {
+    final full = '${profile['displayName'] ?? ''}'.trim();
+    if (full.isEmpty) return 'there';
+    return full.split(RegExp(r'\s+')).first;
+  }
+
+  void _openActivityPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: AppColors.cream,
+          appBar: AppBar(
+            title: const Text(
+              'Activity & Log',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
+            ),
+          ),
+          body: const SafeArea(child: ActivityScreen()),
+        ),
+      ),
+    );
+  }
+
+  void _openOsmId() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const OsmIdScreen()),
+    );
+  }
+
+  Future<void> _openCalibration() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const DistanceCalibrationScreen(),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openPrivacy() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const PrivacyScreen()),
+    );
+    if (mounted) setState(() {});
+  }
 
   Future<void> _openLensSheet() async {
     HapticFeedback.selectionClick();
@@ -309,7 +357,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (made == true && mounted) {
-      setState(() => _tab = 2);
+      setState(() {
+        _nav = 1;
+        _tab = 2;
+      });
     }
   }
 
@@ -373,7 +424,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Long-press Circle Quick Actions Sheet (exact HTML studio long-press actions).
+  /// Long-press Circle Quick Actions Sheet.
   Future<void> _showQuickSheet(_Row r, {bool isGroup = false}) async {
     HapticFeedback.heavyImpact();
     final lens = _activeLens;
@@ -400,7 +451,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               Row(
                 children: [
-                  _squircleAvatar(r.name, isGroup: isGroup, live: r.missed != null),
+                  _squircleAvatar(r.name,
+                      isGroup: isGroup, live: r.missed != null),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -477,13 +529,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   _quickActionTile(
-                    icon: Icons.layers_outlined,
-                    label: 'Switch Lens',
+                    icon: Icons.edit_location_alt_outlined,
+                    label: 'OSM iD Map',
                     color: AppColors.ink,
                     bg: AppColors.sand,
                     onTap: () {
                       Navigator.of(ctx).pop();
-                      _openLensSheet();
+                      _openOsmId();
                     },
                   ),
                 ],
@@ -547,7 +599,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
-                  color: color == AppColors.ink ? AppColors.ink : color,
+                  color: color,
                 ),
               ),
             ),
@@ -685,7 +737,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return (parts.first[0] + parts.last[0]).toUpperCase();
   }
 
-  /// Squircle r=16 avatar with optional live green dot (`.circle-avatar`).
   Widget _squircleAvatar(String name, {bool isGroup = false, bool live = false}) {
     final bg = isGroup ? AppColors.green : _tint(name);
     return SizedBox(
@@ -733,23 +784,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _ecoTag(LensSpec lens) => Container(
-        margin: const EdgeInsets.only(left: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: lens.tagBg,
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Text(
-          lens.shortLabel,
-          style: TextStyle(
-            fontSize: 9.5,
-            fontWeight: FontWeight.w700,
-            color: lens.tagFg,
-          ),
-        ),
-      );
-
   Widget _rowMic(VoidCallback onTap) => TactilePress(
         onTap: onTap,
         child: Container(
@@ -763,99 +797,6 @@ class _HomeScreenState extends State<HomeScreen> {
               color: AppColors.greenDark, size: 19),
         ),
       );
-
-  Widget _sharingBanner(int roomsOn) {
-    final paused = Privacy.paused;
-    final on = Privacy.master && !paused;
-    return TactilePress(
-      onTap: _openPrivacy,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: BoxDecoration(
-          color: on ? AppColors.green : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: on ? null : Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: on
-                    ? Colors.white.withValues(alpha: 0.16)
-                    : AppColors.surfaceLow,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                on ? Icons.location_on_rounded : Icons.location_off_outlined,
-                color: on ? Colors.white : AppColors.inkSubtle,
-                size: 16,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    paused
-                        ? 'Sharing paused'
-                        : (on ? 'Sharing Location' : 'Location sharing off'),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: on ? Colors.white : AppColors.ink,
-                    ),
-                  ),
-                  Text(
-                    on
-                        ? 'Visible only to $roomsOn ${roomsOn == 1 ? 'chat or circle' : 'chats & circles'}'
-                        : 'No one can see your location right now',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: on
-                          ? Colors.white.withValues(alpha: 0.8)
-                          : AppColors.inkSubtle,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: on
-                    ? Colors.white.withValues(alpha: 0.14)
-                    : AppColors.sand,
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(
-                  color: on
-                      ? Colors.white.withValues(alpha: 0.36)
-                      : AppColors.border,
-                ),
-              ),
-              child: Text(
-                'Manage',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: on ? Colors.white : AppColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openPrivacy() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const PrivacyScreen()),
-    );
-    if (mounted) setState(() {});
-  }
 
   Widget _lensPillButton(LensSpec lens) => TactilePress(
         onTap: _openLensSheet,
@@ -894,183 +835,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  Widget _liveNowRail(List<_Row> rooms, LensSpec lens) {
-    final items = rooms.isNotEmpty
-        ? rooms.take(6).toList()
-        : <_Row>[
-            _Row('_demo_core', 'Core', ''),
-            _Row('_demo_ops', 'Ops', ''),
-            _Row('_demo_cycle', 'Cycle', ''),
-            _Row('_demo_moto', 'Moto', ''),
-          ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(2, 10, 2, 6),
-          child: Text(
-            'LIVE NOW · TAP TO REJOIN',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.7,
-              color: AppColors.inkSubtle,
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 72,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (context, i) {
-              final r = items[i];
-              final isPlaceholder = r.id.startsWith('_demo_');
-              final iconAsset = switch (i % 4) {
-                0 => lens.isoAsset,
-                1 => AppIso.ops,
-                2 => AppIso.cycle,
-                _ => AppIso.moto,
-              };
-              return GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  if (isPlaceholder) {
-                    _openLensSheet();
-                  } else if (r.circleDocId != null) {
-                    _talkGroup(r.id, r.name);
-                  } else {
-                    _talk(context, r.id, r.name);
-                  }
-                },
-                child: SizedBox(
-                  width: 58,
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [AppColors.liveGreen, AppColors.green],
-                          ),
-                        ),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.callBar,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Center(
-                            child: IsoArt(asset: iconAsset, size: 30),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        r.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _moneyFeatureCard(LensSpec lens) {
-    return TactilePress(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const StoryShareScreen()),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF19201D), Color(0xFF24352F)],
-          ),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    lens.proTag.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
-                      color: AppColors.mint,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    lens.proTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    lens.proSub,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.navInactive,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: const Text(
-                'Preview',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<HostedCall?>(
@@ -1091,13 +855,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 SafeArea(
                   bottom: false,
                   child: switch (_nav) {
-                    0 => _circlesTab(),
-                    2 => const PinsScreen(),
-                    3 => const ActivityScreen(),
+                    0 => _homeTab(),
+                    1 => _circlesTab(),
+                    3 => const PinsScreen(),
                     _ => _meTab(),
                   },
                 ),
-                // Docked Mini Call Bar + Floating Dark Charcoal Pill Nav
+                // Docked Mini Call Bar + Floating Pill Nav (Home | Circles | Live | Pins | Me)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -1117,7 +881,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         FloatingPillNav(
                           selected: _nav,
                           onSelect: (i) {
-                            if (i == 1) {
+                            if (i == 2) {
                               _openLiveTab();
                             } else {
                               setState(() => _nav = i);
@@ -1136,7 +900,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _circlesTab() {
+  /// TAB 0 — Brand-new decoupled HOME command dashboard.
+  Widget _homeTab() {
     final me = Backend.uid;
     return ValueListenableBuilder<Ecosystem?>(
       valueListenable: Ecosystem.current,
@@ -1147,33 +912,9 @@ class _HomeScreenState extends State<HomeScreen> {
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _connStream,
             builder: (context, snap) {
-              if (snap.hasError) {
-                return Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: ErrorStateCard(
-                    title: 'Could not load circles',
-                    body: '${snap.error}',
-                  ),
-                );
-              }
-              if (!snap.hasData) {
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 120),
-                  children: const [
-                    LoadingSkeletonCard(height: 112),
-                    SizedBox(height: 12),
-                    LoadingSkeletonCard(height: 68),
-                    SizedBox(height: 12),
-                    LoadingSkeletonCard(height: 76),
-                  ],
-                );
-              }
-
-              final incoming = <_Row>[];
-              final outgoing = <_Row>[];
               final friends = <_Row>[];
               final pickable = <Friend>[];
-              for (final doc in snap.data!.docs) {
+              for (final doc in snap.data?.docs ?? const []) {
                 final d = doc.data();
                 final members = List<String>.from(d['members'] as List);
                 final other =
@@ -1182,19 +923,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     Map<String, dynamic>.from(d['names'] as Map? ?? {});
                 final users =
                     Map<String, dynamic>.from(d['usernames'] as Map? ?? {});
-                final row = _Row(
-                  doc.id,
-                  (names[other] as String?) ?? 'Friend',
-                  (users[other] as String?) ?? '',
-                  missed: _myMissed(d, me),
-                );
                 if (d['status'] == 'accepted') {
+                  final row = _Row(
+                    doc.id,
+                    (names[other] as String?) ?? 'Friend',
+                    (users[other] as String?) ?? '',
+                    missed: _myMissed(d, me),
+                  );
                   friends.add(row);
                   pickable.add(Friend(other, row.name, row.username));
-                } else if (d['requestedBy'] == me) {
-                  outgoing.add(row);
-                } else {
-                  incoming.add(row);
                 }
               }
               _pickable = pickable;
@@ -1214,109 +951,40 @@ class _HomeScreenState extends State<HomeScreen> {
                       missed: _myMissed(d, me),
                     ));
                   }
-                  groups.sort((a, b) =>
-                      a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-
                   final allRooms = <_Row>[...groups, ...friends];
                   _firstRoom = allRooms.isNotEmpty ? allRooms.first : null;
 
-                  final q = _query.text.trim().toLowerCase();
-                  bool hit(_Row r) =>
-                      q.isEmpty ||
-                      r.name.toLowerCase().contains(q) ||
-                      r.username.toLowerCase().contains(q);
-                  final fIn = incoming.where(hit).toList();
-                  final fOut = outgoing.where(hit).toList();
-                  final fFriends = friends.where(hit).toList();
-                  final fGroups = groups.where(hit).toList();
-
-                  final showPeople = _tab != 2;
-                  final showGroups = _tab != 1;
-                  final visibleRows = <_Row>[
-                    if (showGroups) ...fGroups,
-                    if (showPeople) ...fFriends,
-                  ];
-                  final roomsOn =
-                      friends.where((r) => Privacy.roomOn(r.id)).length +
-                          groups.where((r) => Privacy.roomOn(r.id)).length;
-
                   return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 118),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 122),
                     children: [
-                      // Header: Circles + Lens Pill + Teal + button
+                      // Greeting + Lens Pill
                       Row(
                         children: [
                           Expanded(
-                            child: _searching
-                                ? TextField(
-                                    controller: _query,
-                                    autofocus: true,
-                                    onChanged: (_) => setState(() {}),
-                                    decoration: const InputDecoration(
-                                      hintText: 'Search people & circles',
-                                      border: InputBorder.none,
-                                      filled: false,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Circles',
-                                    style: TextStyle(
-                                      fontSize: 27,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.8,
-                                      color: AppColors.ink,
-                                    ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Hi $_firstName',
+                                  style: const TextStyle(
+                                    fontSize: 27,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.8,
+                                    color: AppColors.ink,
                                   ),
-                          ),
-                          if (!_searching) ...[
-                            _lensPillButton(lens),
-                            const SizedBox(width: 6),
-                          ],
-                          TactilePress(
-                            onTap: () => setState(() {
-                              _searching = !_searching;
-                              if (!_searching) _query.clear();
-                            }),
-                            child: Container(
-                              width: 34,
-                              height: 34,
-                              decoration: const BoxDecoration(
-                                color: AppColors.sand,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                _searching ? Icons.close : Icons.search_rounded,
-                                size: 18,
-                                color: AppColors.ink,
-                              ),
+                                ),
+                                const Text(
+                                  'Ready to move & stay connected',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.inkSubtle,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          TactilePress(
-                            onTap: () => _addMenu(_pickable),
-                            child: Container(
-                              width: 34,
-                              height: 34,
-                              decoration: const BoxDecoration(
-                                color: AppColors.green,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color(0x470E6B5B),
-                                    blurRadius: 12,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(Icons.add_rounded,
-                                  size: 20, color: Colors.white),
-                            ),
-                          ),
+                          _lensPillButton(lens),
                         ],
                       ),
 
@@ -1326,7 +994,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         builder: (context, notice, _) {
                           if (notice == null) return const SizedBox.shrink();
                           return Padding(
-                            padding: const EdgeInsets.only(top: 10),
+                            padding: const EdgeInsets.only(top: 12),
                             child: StampToast(
                               label:
                                   'Missed call from ${notice.callerName} · Tap to call back',
@@ -1343,9 +1011,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                       ),
 
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
 
-                      // Gradient Hero Ecosystem Card
+                      // Hero Active Lens Card
                       EcoHeroCard(
                         kicker: lens.kicker,
                         title: lens.heroTitle,
@@ -1356,35 +1024,74 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: _openLiveTab,
                       ),
 
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 14),
 
-                      // Compact Teal Sharing Location Banner
-                      _sharingBanner(roomsOn),
-
-                      // Live Now Horizontal Pulse Rail
-                      _liveNowRail(allRooms, lens),
-
-                      // Dark Charcoal Ecosystem Money Feature Card
-                      _moneyFeatureCard(lens),
-
-                      const SizedBox(height: 12),
-
-                      // Segmented control: All | People | Groups
-                      LiquidSegmentBar(
-                        labels: const ['All', 'People', 'Groups'],
-                        selected: _tab,
-                        onSelected: (i) => setState(() => _tab = i),
-                        activeTextColor: AppColors.ink,
+                      // 2x2 Quick Action Launch Grid
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
+                        child: Text(
+                          'QUICK LAUNCH',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                            color: AppColors.inkSubtle,
+                          ),
+                        ),
+                      ),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 1.55,
+                        children: [
+                          _homeLaunchTile(
+                            icon: Icons.mic_rounded,
+                            title: 'Live Room',
+                            subtitle: allRooms.isEmpty
+                                ? 'Add a friend'
+                                : '${allRooms.length} ready',
+                            accent: AppColors.green,
+                            bg: AppColors.greenSoft,
+                            onTap: _openLiveTab,
+                          ),
+                          _homeLaunchTile(
+                            icon: Icons.tag_rounded,
+                            title: 'Offline Pins',
+                            subtitle: 'DIGIPIN & zones',
+                            accent: AppColors.callBar,
+                            bg: AppColors.sand,
+                            onTap: () => setState(() => _nav = 3),
+                          ),
+                          _homeLaunchTile(
+                            icon: Icons.edit_location_alt_outlined,
+                            title: 'OSM iD Map',
+                            subtitle: 'Browse & edit roads',
+                            accent: AppColors.orange,
+                            bg: AppColors.sosTint,
+                            onTap: _openOsmId,
+                          ),
+                          _homeLaunchTile(
+                            icon: Icons.show_chart_rounded,
+                            title: 'Activity Log',
+                            subtitle: 'Trips, ops & badges',
+                            accent: AppColors.avatarIndigo,
+                            bg: const Color(0xFFEAEFF8),
+                            onTap: _openActivityPage,
+                          ),
+                        ],
                       ),
 
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 16),
 
-                      // Incoming requests
-                      if (showPeople && fIn.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(4, 2, 4, 6),
-                          child: Text(
-                            'REQUESTS FOR YOU',
+                      // Quick Circles Preview (decoupled from full Circles page)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'YOUR CIRCLES',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
@@ -1392,185 +1099,154 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: AppColors.inkSubtle,
                             ),
                           ),
-                        ),
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.border),
+                          GestureDetector(
+                            onTap: () => setState(() => _nav = 1),
+                            child: const Text(
+                              'See all →',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.greenDark,
+                              ),
+                            ),
                           ),
-                          child: Column(
-                            children: [
-                              for (final r in fIn)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
-                                  child: Column(
-                                    children: [
-                                      Row(
-                                        children: [
-                                          _squircleAvatar(r.name),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  r.name,
-                                                  style: const TextStyle(
-                                                    fontSize: 14.5,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  r.username.isEmpty
-                                                      ? 'wants to connect'
-                                                      : '@${r.username} wants to connect',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: AppColors.inkSubtle,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          OutlinedButton(
-                                            onPressed: () =>
-                                                Backend.remove(r.id),
-                                            child: const Text('Decline'),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          FilledButton(
-                                            onPressed: () =>
-                                                Backend.accept(r.id),
-                                            child: const Text('Accept'),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-
-                      // Circle Rows inside single crisp white card with LONG-PRESS quick actions
-                      if (visibleRows.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < visibleRows.length; i++)
-                                _circleCardRow(
-                                  visibleRows[i],
-                                  lens: lens,
-                                  isGroup: visibleRows[i].circleDocId != null,
-                                  showDivider: i < visibleRows.length - 1,
-                                ),
-                            ],
-                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (allRooms.isEmpty)
+                        EmptyStateCard(
+                          isoAsset: lens.isoAsset,
+                          title: 'No circles yet',
+                          body:
+                              'Open Circles to add friends by @username or create a group room.',
+                          actionLabel: 'Go to Circles',
+                          onAction: () => setState(() => _nav = 1),
                         )
-                      else if (fIn.isEmpty && fOut.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: EmptyStateCard(
-                            isoAsset: lens.isoAsset,
-                            title: 'Start your first circle',
-                            body:
-                                'Tap + to add a friend by @username or create a group room. Your handle is @${profile['username']}.',
-                            actionLabel: 'Add person',
-                            onAction: _addPerson,
-                          ),
-                        ),
-
-                      // Outgoing pending requests
-                      if (showPeople && fOut.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
-                          child: Text(
-                            'PENDING SENT',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.7,
-                              color: AppColors.inkSubtle,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Column(
-                            children: [
-                              for (final r in fOut)
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                      else
+                        SizedBox(
+                          height: 82,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: allRooms.take(6).length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 10),
+                            itemBuilder: (_, i) {
+                              final r = allRooms[i];
+                              return TactilePress(
+                                onTap: () => r.circleDocId != null
+                                    ? _talkGroup(r.id, r.name)
+                                    : _talk(context, r.id, r.name),
+                                child: Container(
+                                  width: 152,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(color: AppColors.border),
+                                  ),
                                   child: Row(
                                     children: [
-                                      _squircleAvatar(r.name),
-                                      const SizedBox(width: 10),
+                                      _squircleAvatar(
+                                        r.name,
+                                        isGroup: r.circleDocId != null,
+                                        live: r.missed != null,
+                                      ),
+                                      const SizedBox(width: 8),
                                       Expanded(
                                         child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
                                               r.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                fontSize: 14.5,
-                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.ink,
                                               ),
                                             ),
                                             const Text(
-                                              'Request sent',
+                                              'Tap to talk',
                                               style: TextStyle(
-                                                fontSize: 12,
-                                                color: AppColors.inkSubtle,
+                                                fontSize: 10.5,
+                                                color: AppColors.greenDark,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ],
                                         ),
                                       ),
-                                      TextButton(
-                                        onPressed: () => _confirmRemove(
-                                          context,
-                                          r.id,
-                                          'Cancel request to ${r.name}?',
-                                          'Cancel',
-                                        ),
-                                        child: const Text('Cancel'),
-                                      ),
                                     ],
                                   ),
                                 ),
+                              );
+                            },
+                          ),
+                        ),
+
+                      const SizedBox(height: 14),
+
+                      // Compact Distance Calibration status bar
+                      TactilePress(
+                        onTap: _openCalibration,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: AppColors.greenSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.straighten_rounded,
+                                  size: 18,
+                                  color: AppColors.greenDark,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Distance Calibration',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    Text(
+                                      DistanceCalibration.summary,
+                                      style: tabularStyle(
+                                        const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppColors.inkSubtle,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded,
+                                  color: AppColors.inkSubtle),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   );
                 },
@@ -1582,9 +1258,426 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _homeLaunchTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color accent,
+    required Color bg,
+    required VoidCallback onTap,
+  }) =>
+      TactilePress(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, size: 18, color: accent),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.inkSubtle,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+
+  /// TAB 1 — Ultra-clean CIRCLES directory (NO hero card, NO sharing banner, NO Pro card).
+  Widget _circlesTab() {
+    final me = Backend.uid;
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _connStream,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: ErrorStateCard(
+              title: 'Could not load circles',
+              body: '${snap.error}',
+            ),
+          );
+        }
+        if (!snap.hasData) {
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+            children: const [
+              LoadingSkeletonCard(height: 76),
+              SizedBox(height: 10),
+              LoadingSkeletonCard(height: 76),
+            ],
+          );
+        }
+
+        final incoming = <_Row>[];
+        final outgoing = <_Row>[];
+        final friends = <_Row>[];
+        final pickable = <Friend>[];
+        for (final doc in snap.data!.docs) {
+          final d = doc.data();
+          final members = List<String>.from(d['members'] as List);
+          final other = members.firstWhere((m) => m != me, orElse: () => '');
+          final names = Map<String, dynamic>.from(d['names'] as Map? ?? {});
+          final users = Map<String, dynamic>.from(d['usernames'] as Map? ?? {});
+          final row = _Row(
+            doc.id,
+            (names[other] as String?) ?? 'Friend',
+            (users[other] as String?) ?? '',
+            missed: _myMissed(d, me),
+          );
+          if (d['status'] == 'accepted') {
+            friends.add(row);
+            pickable.add(Friend(other, row.name, row.username));
+          } else if (d['requestedBy'] == me) {
+            outgoing.add(row);
+          } else {
+            incoming.add(row);
+          }
+        }
+        _pickable = pickable;
+
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: _circleStream,
+          builder: (context, circSnap) {
+            final groups = <_Row>[];
+            for (final doc in circSnap.data?.docs ?? const []) {
+              final d = doc.data();
+              groups.add(_Row(
+                Backend.circleRoomId(doc.id),
+                (d['name'] as String?) ?? 'Circle',
+                '',
+                circleDocId: doc.id,
+                members: List<String>.from(d['members'] as List),
+                missed: _myMissed(d, me),
+              ));
+            }
+            groups.sort(
+                (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+            final allRooms = <_Row>[...groups, ...friends];
+            _firstRoom = allRooms.isNotEmpty ? allRooms.first : null;
+
+            final q = _query.text.trim().toLowerCase();
+            bool hit(_Row r) =>
+                q.isEmpty ||
+                r.name.toLowerCase().contains(q) ||
+                r.username.toLowerCase().contains(q);
+            final fIn = incoming.where(hit).toList();
+            final fOut = outgoing.where(hit).toList();
+            final fFriends = friends.where(hit).toList();
+            final fGroups = groups.where(hit).toList();
+
+            final showPeople = _tab != 2;
+            final showGroups = _tab != 1;
+            final visibleRows = <_Row>[
+              if (showGroups) ...fGroups,
+              if (showPeople) ...fFriends,
+            ];
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 122),
+              children: [
+                // Minimal header: Circles + Search + Add
+                Row(
+                  children: [
+                    Expanded(
+                      child: _searching
+                          ? TextField(
+                              controller: _query,
+                              autofocus: true,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                hintText: 'Search people & circles',
+                                border: InputBorder.none,
+                                filled: false,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : const Text(
+                              'Circles',
+                              style: TextStyle(
+                                fontSize: 27,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.8,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                    ),
+                    TactilePress(
+                      onTap: () => setState(() {
+                        _searching = !_searching;
+                        if (!_searching) _query.clear();
+                      }),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: AppColors.sand,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _searching ? Icons.close : Icons.search_rounded,
+                          size: 19,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TactilePress(
+                      onTap: () => _addMenu(_pickable),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: const BoxDecoration(
+                          color: AppColors.green,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.add_rounded,
+                            size: 21, color: Colors.white),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                LiquidSegmentBar(
+                  labels: const ['All', 'People', 'Groups'],
+                  selected: _tab,
+                  onSelected: (i) => setState(() => _tab = i),
+                  activeTextColor: AppColors.ink,
+                ),
+
+                const SizedBox(height: 12),
+
+                if (showPeople && fIn.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(4, 2, 4, 6),
+                    child: Text(
+                      'REQUESTS FOR YOU',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: AppColors.inkSubtle,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      children: [
+                        for (final r in fIn)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    _squircleAvatar(r.name),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            r.name,
+                                            style: const TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          Text(
+                                            r.username.isEmpty
+                                                ? 'wants to connect'
+                                                : '@${r.username} wants to connect',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.inkSubtle,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    OutlinedButton(
+                                      onPressed: () => Backend.remove(r.id),
+                                      child: const Text('Decline'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton(
+                                      onPressed: () => Backend.accept(r.id),
+                                      child: const Text('Accept'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+
+                if (visibleRows.isNotEmpty)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < visibleRows.length; i++)
+                          _circleCardRow(
+                            visibleRows[i],
+                            isGroup: visibleRows[i].circleDocId != null,
+                            showDivider: i < visibleRows.length - 1,
+                          ),
+                      ],
+                    ),
+                  )
+                else if (fIn.isEmpty && fOut.isEmpty)
+                  EmptyStateCard(
+                    isoAsset: _activeLens.isoAsset,
+                    title: 'Start your first circle',
+                    body:
+                        'Tap + to add a friend by @username or create a group room. Your handle is @${profile['username']}.',
+                    actionLabel: 'Add person',
+                    onAction: _addPerson,
+                  ),
+
+                if (showPeople && fOut.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
+                    child: Text(
+                      'PENDING SENT',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: AppColors.inkSubtle,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      children: [
+                        for (final r in fOut)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Row(
+                              children: [
+                                _squircleAvatar(r.name),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        r.name,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const Text(
+                                        'Request sent',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.inkSubtle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => _confirmRemove(
+                                    context,
+                                    r.id,
+                                    'Cancel request to ${r.name}?',
+                                    'Cancel',
+                                  ),
+                                  child: const Text('Cancel'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _circleCardRow(
     _Row r, {
-    required LensSpec lens,
     required bool isGroup,
     required bool showDivider,
   }) {
@@ -1592,7 +1685,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final sub = missed ??
         (isGroup
             ? '${r.members?.length ?? 0} members'
-            : (r.username.isEmpty ? 'Tap to talk · Hold for actions' : '@${r.username}'));
+            : (r.username.isEmpty ? 'Tap to talk' : '@${r.username}'));
     final isHolding = _holdingId == r.id;
 
     return GestureDetector(
@@ -1625,22 +1718,15 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          r.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                      _ecoTag(lens),
-                    ],
+                  Text(
+                    r.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1669,6 +1755,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// TAB 4 — ME / PROFILE (single consolidated home for settings & tools).
   Widget _meTab() {
     final name = '${profile['displayName'] ?? 'PinTalk User'}';
     final handle = '@${profile['username'] ?? ''}';
@@ -1680,9 +1767,8 @@ class _HomeScreenState extends State<HomeScreen> {
     ][_accIdx];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 118),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 122),
       children: [
-        // Header
         Row(
           children: [
             const Expanded(
@@ -1758,7 +1844,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Embedded Location Sharing Card (exact HTML Screen 6 structure)
+        // Consolidated Location Sharing card (removed from Circles)
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -1850,81 +1936,52 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Dark Charcoal PinTalk Pass Card
-        TactilePress(
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const StoryShareScreen()),
-            );
-          },
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF19201D), Color(0xFF24352F)],
+        // Consolidated Tools card (no duplicates anywhere else!)
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            children: [
+              _meLinkTile(
+                icon: Icons.straighten_rounded,
+                title: 'Distance Calibration',
+                subtitle: DistanceCalibration.summary,
+                onTap: _openCalibration,
               ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'PINTALK PASS',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: AppColors.mint,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        '9:16 Story Share Studio',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Export route cards · location hidden by default',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.navInactive,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: AppColors.cream,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: const Text(
-                    'Open',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+              _meLinkTile(
+                icon: Icons.edit_location_alt_outlined,
+                title: 'OpenStreetMap iD Editor',
+                subtitle: 'Browse OSM layers & edit missing roads',
+                onTap: _openOsmId,
+              ),
+              _meLinkTile(
+                icon: Icons.show_chart_rounded,
+                title: 'Activity & Log',
+                subtitle: 'Weekly progress, rides, ops & badges',
+                onTap: _openActivityPage,
+              ),
+              _meLinkTile(
+                icon: Icons.auto_stories_outlined,
+                title: 'Story Share Studio',
+                subtitle: '9:16 cards · location hidden by default',
+                showDivider: false,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const StoryShareScreen(),
                     ),
-                  ),
-                ),
-              ],
-            ),
+                  );
+                },
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // Health & Battery 3D Card (exact HTML `.health-card`)
+        // Health & Battery 3D Card
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -1934,11 +1991,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           child: Column(
             children: [
-              Row(
+              const Row(
                 children: [
-                  const IsoArt(asset: AppIso.battery, size: 54),
-                  const SizedBox(width: 12),
-                  const Expanded(
+                  IsoArt(asset: AppIso.battery, size: 54),
+                  SizedBox(width: 12),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1980,8 +2037,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         );
                       },
-                      child: const Text('UI Demo',
-                          style: TextStyle(fontSize: 12)),
+                      child:
+                          const Text('UI Demo', style: TextStyle(fontSize: 12)),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -2025,6 +2082,64 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
   }
+
+  Widget _meLinkTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    bool showDivider = true,
+  }) =>
+      InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            border: showDivider
+                ? const Border(bottom: BorderSide(color: AppColors.border))
+                : null,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.greenSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: AppColors.greenDark),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSubtle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.inkSubtle),
+            ],
+          ),
+        ),
+      );
 
   Widget _diagRow(String label, String status, {required bool ok}) => Container(
         padding: const EdgeInsets.symmetric(vertical: 7),

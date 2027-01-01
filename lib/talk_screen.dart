@@ -13,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'call_session.dart';
+import 'calibration.dart';
 import 'digipin.dart';
 import 'digipin_ui.dart';
 import 'ecosystem.dart';
@@ -2622,10 +2623,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     return names[(d / 45).round() % 8];
   }
 
-  String _distanceText(double meters) {
-    if (meters < 1000) return '${meters.round()} m';
-    return '${(meters / 1000).toStringAsFixed(1)} km';
-  }
+  String _distanceText(double meters) => DistanceCalibration.format(meters);
 
   Widget _tile(String label, String value) {
     return Expanded(
