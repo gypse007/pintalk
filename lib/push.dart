@@ -4,16 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend.dart';
 import 'firebase_setup.dart';
 import 'talk_screen.dart';
-import 'theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -57,6 +53,37 @@ class Push {
       final id = data['connectionId']?.toString() ?? '';
       final who = data['callerName']?.toString() ?? 'Someone';
       if (id.isNotEmpty) {
+        // Post a real OS missed-call notification (works even in background isolate).
+        try {
+          await FlutterCallkitIncoming.showMissCallNotification(
+            CallKitParams(
+              id: data['callId']?.toString() ??
+                  'miss-${DateTime.now().millisecondsSinceEpoch}',
+              nameCaller: who,
+              appName: 'PinTalk',
+              handle: 'Missed PinTalk call',
+              type: 0,
+              missedCallNotification: NotificationParams(
+                showNotification: true,
+                isShowCallback: true,
+                subtitle: 'Missed call',
+                callbackText: 'Call back',
+              ),
+              extra: <String, dynamic>{
+                'connectionId': id,
+                'callerName': who,
+              },
+              android: AndroidParams(
+                isCustomNotification: true,
+                isShowLogo: false,
+                backgroundColor: '#0A4F45',
+                actionColor: '#B32B00',
+                textColor: '#FFFFFF',
+                missedCallNotificationChannelName: 'Missed calls',
+              ),
+            ),
+          );
+        } catch (_) {}
         final notice = MissedCallNotice(
           connectionId: id,
           callerName: who,
@@ -94,8 +121,9 @@ class Push {
       textDecline: 'Decline',
       missedCallNotification: NotificationParams(
         showNotification: true,
-        isShowCallback: false,
+        isShowCallback: true,
         subtitle: 'Missed call',
+        callbackText: 'Call back',
       ),
       extra: <String, dynamic>{
         'connectionId': data['connectionId']?.toString() ?? '',
@@ -156,7 +184,6 @@ class Push {
       }
     } catch (_) {}
     flushPending();
-    await _offerCallSetup();
   }
 
   static Future<void> _onCallEvent(CallEvent? event) async {
@@ -182,11 +209,49 @@ class Push {
       if (connId.isNotEmpty && !Backend.isCircleRoom(connId)) {
         Backend.ring(connId, 'decline');
       }
+    } else if (event.event == Event.actionCallCallback) {
+      if (connId.isNotEmpty) {
+        openFromNudge(<String, dynamic>{
+          'connectionId': connId,
+          'callerName': caller,
+        });
+      }
     } else if (event.event == Event.actionCallTimeout ||
         (event.event == Event.actionCallEnded &&
             callId != _lastAcceptedCallId &&
             callId != _lastDeclinedCallId)) {
       if (connId.isNotEmpty) {
+        try {
+          await FlutterCallkitIncoming.showMissCallNotification(
+            CallKitParams(
+              id: callId.isNotEmpty
+                  ? 'miss-$callId'
+                  : 'miss-${DateTime.now().millisecondsSinceEpoch}',
+              nameCaller: caller,
+              appName: 'PinTalk',
+              handle: 'Missed PinTalk call',
+              type: 0,
+              missedCallNotification: NotificationParams(
+                showNotification: true,
+                isShowCallback: true,
+                subtitle: 'Missed call',
+                callbackText: 'Call back',
+              ),
+              extra: <String, dynamic>{
+                'connectionId': connId,
+                'callerName': caller,
+              },
+              android: AndroidParams(
+                isCustomNotification: true,
+                isShowLogo: false,
+                backgroundColor: '#0A4F45',
+                actionColor: '#B32B00',
+                textColor: '#FFFFFF',
+                missedCallNotificationChannelName: 'Missed calls',
+              ),
+            ),
+          );
+        } catch (_) {}
         final notice = MissedCallNotice(
           connectionId: connId,
           callerName: caller,
@@ -251,84 +316,8 @@ class Push {
         connectionId: id, label: data['callerName']?.toString(), from: 'notification');
   }
 
-  static const MethodChannel _native = MethodChannel('pintalk/native');
-
-  /// Once per install: explain the phone settings that let a call ring on the lock screen.
-  static Future<void> _offerCallSetup() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool('call_setup_shown') == true) return;
-      final ctx = navigatorKey.currentContext;
-      if (ctx == null || !ctx.mounted) return;
-
-      var brand = '';
-      try {
-        brand = ((await _native.invokeMethod<String>('manufacturer')) ?? '')
-            .toLowerCase();
-      } catch (_) {}
-      var canFull = true;
-      try {
-        canFull = (await _native.invokeMethod<bool>('canFullScreen')) ?? true;
-      } catch (_) {}
-
-      String extra = '';
-      if (brand.contains('xiaomi') ||
-          brand.contains('redmi') ||
-          brand.contains('poco')) {
-        extra = '\n\nOn Xiaomi: in App settings > Other permissions, switch ON '
-            '"Display pop-up windows while running in the background" and '
-            '"Show on lock screen".';
-      } else if (brand.contains('oppo') ||
-          brand.contains('realme') ||
-          brand.contains('oneplus')) {
-        extra = '\n\nOn Oppo and Realme: in App settings, switch ON '
-            '"Floating windows" or "Display over other apps", and allow '
-            'notifications on the lock screen.';
-      } else if (brand.contains('vivo') || brand.contains('iqoo')) {
-        extra = '\n\nOn Vivo: in App settings > Permissions, allow '
-            '"Display pop-up windows while running in the background" and '
-            '"Lock screen notifications".';
-      } else if (brand.contains('huawei') || brand.contains('honor')) {
-        extra = '\n\nOn Huawei and Honor: allow notifications on the lock '
-            'screen and "Floating windows" in App settings.';
-      }
-
-      await showDialog<void>(
-        context: ctx,
-        builder: (d) => AlertDialog(
-          title: const Text('Let calls ring on your lock screen'),
-          content: SingleChildScrollView(
-            child: Text(
-              'When a friend taps Talk, PinTalk rings like a phone call, even '
-              'with the screen off. Your phone may need permission to show '
-              'the call screen over the lock screen.$extra',
-              style: const TextStyle(height: 1.4),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                if (!canFull) {
-                  try {
-                    await _native.invokeMethod<void>('openFullScreenSettings');
-                    return;
-                  } catch (_) {}
-                }
-                await openAppSettings();
-              },
-              child: const Text('Open settings'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
-              onPressed: () => Navigator.of(d).pop(),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
-      );
-      await prefs.setBool('call_setup_shown', true);
-    } catch (_) {}
-  }
+  /// Legacy OEM call-setup popup removed — handled once in PermissionsSetupScreen.
+  static Future<void> _offerCallSetup() async {}
 }
 
 /// Starts the call listeners once the user is signed in and on the home screen.

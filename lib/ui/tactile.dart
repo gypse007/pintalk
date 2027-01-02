@@ -1104,7 +1104,7 @@ class LensSpec {
     shortLabel: 'Core',
     kicker: 'Core ecosystem',
     heroTitle: 'Walkie-Talkie & Pins',
-    heroSub: '1:1 & small circles with offline DIGIPIN & Safe Zones.',
+    heroSub: '1:1 & small crew with offline DIGIPIN & Safe Zones.',
     isoAsset: AppIso.core,
     heroGradient: [Color(0xFF0E6B5B), Color(0xFF094E42)],
     sheetBg: AppColors.cream,
@@ -1249,7 +1249,7 @@ class FloatingPillNav extends StatelessWidget {
 
   static const _items = <(IconData, String)>[
     (Icons.home_rounded, 'Home'),
-    (Icons.groups_2_rounded, 'Circles'),
+    (Icons.groups_2_rounded, 'Crew'),
     (Icons.map_rounded, 'Live'),
     (Icons.tag_rounded, 'Pins'),
     (Icons.person_outline_rounded, 'Me'),

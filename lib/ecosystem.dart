@@ -44,6 +44,14 @@ enum Ecosystem {
       ValueNotifier(CrowdLevel.low);
 
   static bool get isOps => current.value == Ecosystem.ops;
+  static bool get isRide => current.value == Ecosystem.ride;
+  static bool get isCore => current.value == null;
+
+  /// Role-Based Access Matrix — gates lens-specific tools cleanly.
+  static bool get canAccessOpsTools => current.value == Ecosystem.ops;
+  static bool get canAccessRideTools => current.value == Ecosystem.ride;
+  /// NUMS telemetry cockpit is only relevant to Ride (Cyclists, Motorcyclists, Trekkers).
+  static bool get canAccessNumsCockpit => current.value == Ecosystem.ride;
 
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -710,8 +718,6 @@ class OpsControlStrip extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          HoldSosButton(onTrigger: onSos),
         ],
       ),
     );

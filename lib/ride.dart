@@ -299,8 +299,6 @@ class RideControlStrip extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          HoldSosButton(onTrigger: onSos),
         ],
       ),
     );

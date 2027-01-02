@@ -445,11 +445,8 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       if (locationOk && _shareLoc) {
         await _startLocation();
       }
-      try {
-        await _askBackgroundRun(prefs);
-      } catch (e) {
-        _note('Background prompt error: $e');
-      }
+      // Legacy OEM battery/autostart popups removed: all permissions are
+      // handled once in PermissionsSetupScreen after login.
     } else if (!locationOk) {
       _status = _room.connectionState == ConnectionState.connected
           ? 'Connected. Location sharing is off.'
@@ -571,119 +568,17 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     return loc.isGranted;
   }
 
-  /// Asks the phone to let the app keep running when the screen is off.
-  Future<void> _askBackgroundRun(SharedPreferences prefs) async {
-    if (!mounted) return;
-    if (prefs.getBool('asked_battery') == true) return;
-    try {
-      if (await Permission.ignoreBatteryOptimizations.isGranted) return;
-    } catch (_) {
-      return;
-    }
-    if (!mounted) return;
-    await prefs.setBool('asked_battery', true);
-    final go = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Keep sharing when your screen is off'),
-        content: const Text(
-          'Next, your phone will ask if PinTalk may run in the background. '
-          'Choose Allow. Without it, many phones stop sharing your location '
-          'a few minutes after the screen turns off.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Skip'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
-    );
-    if (go == true) {
-      try {
-        await Permission.ignoreBatteryOptimizations.request();
-      } catch (_) {}
-    }
-    try {
-      _brand = _brand.isNotEmpty
-          ? _brand
-          : ((await _native.invokeMethod<String>('manufacturer')) ?? '')
-              .toLowerCase();
-    } catch (_) {}
-    if (go == true && _brand.isNotEmpty && _brand != 'google') {
-      await _showBatteryGuide();
-    }
-  }
+  /// Legacy OEM battery/autostart popups removed (handled in PermissionsSetupScreen).
+  Future<void> _askBackgroundRun(SharedPreferences prefs) async {}
 
   String _brandName() {
     if (_brand.isEmpty) return 'your phone';
     return _brand[0].toUpperCase() + _brand.substring(1);
   }
 
-  String _batterySteps() {
-    bool has(List<String> names) => names.any(_brand.contains);
-    if (has(['huawei', 'honor'])) {
-      return '1. Open Settings > Apps > App launch.\n'
-          '2. Find PinTalk and switch OFF "Manage automatically".\n'
-          '3. In the box, turn ON Auto-launch, Secondary launch and Run in background.';
-    }
-    if (has(['xiaomi', 'redmi', 'poco'])) {
-      return '1. Open App settings below, then Battery saver > No restrictions.\n'
-          '2. Turn ON Autostart for PinTalk (Settings > Apps > Permissions > Autostart).\n'
-          '3. In the recent-apps screen, lock PinTalk (pull the card down or tap the lock).';
-    }
-    if (has(['oppo', 'realme', 'oneplus'])) {
-      return '1. Open App settings below, then Battery usage > Allow background activity.\n'
-          '2. Turn ON Auto-launch for PinTalk.\n'
-          '3. Settings > Battery > turn OFF "Optimize battery use" for PinTalk if you see it.';
-    }
-    if (has(['vivo', 'iqoo'])) {
-      return '1. Settings > Battery > Background power consumption management.\n'
-          '2. Find PinTalk and choose "Allow high background power consumption".\n'
-          '3. Turn ON Autostart for PinTalk.';
-    }
-    if (has(['samsung'])) {
-      return '1. Open App settings below, then Battery > Unrestricted.\n'
-          '2. Settings > Battery > Background usage limits: remove PinTalk from "Sleeping apps" and "Deep sleeping apps".';
-    }
-    return '1. Open App settings below, then Battery.\n'
-        '2. Choose Unrestricted (or "No restrictions").\n'
-        '3. If your phone has an Autostart or "Run in background" switch, turn it ON.';
-  }
-
-  /// Shows steps for the phone's brand. These phones close apps aggressively.
+  /// Open OS app settings directly if the user wants to review permissions.
   Future<void> _showBatteryGuide() async {
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('One more step on ${_brandName()}'),
-        content: SingleChildScrollView(
-          child: Text(
-            'Your phone may close PinTalk when the screen is off. Menu names '
-            'vary a little by phone model.\n\n${_batterySteps()}',
-            style: const TextStyle(height: 1.4),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => openAppSettings(),
-            child: const Text('App settings'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
+    await openAppSettings();
   }
 
   // ----------------------------------------------------------- voice + data
@@ -1455,13 +1350,30 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     LatLng point, {
     List<LatLng> waypoints = const [],
   }) {
+    final me = _me;
+    // Choose a realistic default travel mode from lens + distance.
+    RouteMode smartMode = _routeMode;
+    if (me != null) {
+      final km = _metres(me.point, point) / 1000.0;
+      if (Ecosystem.isRide && RideKind.current.value == RideKind.trek) {
+        smartMode = RouteMode.foot;
+      } else if (Ecosystem.isRide && RideKind.current.value == RideKind.cycle) {
+        smartMode = km > 80 ? RouteMode.driving : RouteMode.cycling;
+      } else if (km < 2.0) {
+        smartMode = RouteMode.foot;
+      } else if (km < 8.0 && Ecosystem.isRide) {
+        smartMode = RouteMode.cycling;
+      } else {
+        smartMode = RouteMode.driving;
+      }
+    }
     setState(() {
+      _routeMode = smartMode;
       _navTarget = (id: id, label: label, point: point);
       _navWaypoints = waypoints;
       _activeRoute = null;
       _follow = false;
     });
-    final me = _me;
     if (me != null && _mapReady) {
       try {
         _map.fitCamera(
@@ -1485,69 +1397,32 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// Opens 100% in-app navigation picker: Meet Point, any live member, or
-  /// multi-stop route connecting everyone in the circle.
+  /// Directly starts 100% in-app navigation without an extra popunder sheet.
+  /// Priority: Meet Point → nearest live member → prompt to pick a DIGIPIN.
   void _navigate() {
     final meet = _meetPoint;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 6, 20, 8),
-              child: Text(
-                'Navigate In-App',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-              ),
-            ),
-            if (meet != null)
-              ListTile(
-                leading: const Icon(Icons.explore_rounded, color: AppColors.green),
-                title: const Text('Route to Meet Point'),
-                subtitle: Text(Digipin.encode(meet.latitude, meet.longitude) ?? 'Live road route'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _startInAppNav('meet', 'Meet Point', meet);
-                },
-              ),
-            for (final e in _others.entries)
-              ListTile(
-                leading: const Icon(Icons.person_pin_circle_rounded, color: AppColors.green),
-                title: Text(_nameOf(e.key)),
-                subtitle: Text(
-                  _me == null
-                      ? (Digipin.encode(e.value.lat, e.value.lng) ?? 'Live pin')
-                      : '${_distanceText(_metres(_me!.point, e.value.point))} · ${Digipin.encode(e.value.lat, e.value.lng) ?? ''}',
-                ),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _startInAppNav(e.key, _nameOf(e.key), e.value.point);
-                },
-              ),
-            if (_others.length > 1)
-              ListTile(
-                leading: const Icon(Icons.route_rounded, color: AppColors.orange),
-                title: const Text('Multi-Stop Circle Route'),
-                subtitle: Text('Connect ${_others.length} live members in-app'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  final pts = _others.values.map((f) => f.point).toList();
-                  final dest = meet ?? pts.last;
-                  final stops = meet != null ? pts : pts.sublist(0, pts.length - 1);
-                  _startInAppNav('group', 'Circle Route', dest, waypoints: stops);
-                },
-              ),
-          ],
-        ),
-      ),
-    );
+    if (meet != null) {
+      _startInAppNav('meet', 'Meet Point', meet);
+      return;
+    }
+    if (_others.isNotEmpty) {
+      final me = _me;
+      MapEntry<String, Fix> best = _others.entries.first;
+      if (me != null) {
+        var bestDist = _metres(me.point, best.value.point);
+        for (final e in _others.entries.skip(1)) {
+          final d = _metres(me.point, e.value.point);
+          if (d < bestDist) {
+            bestDist = d;
+            best = e;
+          }
+        }
+      }
+      _startInAppNav(best.key, _nameOf(best.key), best.value.point);
+      return;
+    }
+    _snack('No live pin yet — search a DIGIPIN to navigate.');
+    showDigipinLookupSheet(context);
   }
 
   /// Long-press on the map: set a Meet Point or create a Safe Zone (geofence).
@@ -3328,54 +3203,8 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      _circleButton(Icons.directions, 'Navigate', _navigate),
-                      const SizedBox(width: 8),
                       _menuButton(),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  ValueListenableBuilder<Ecosystem?>(
-                    valueListenable: Ecosystem.current,
-                    builder: (context, chosen, _) => Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: const Color(0xFFE4E2DD)),
-                        boxShadow: const [
-                          BoxShadow(color: Color(0x161B1C19), blurRadius: 8, offset: Offset(0, 2)),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final item in <(Ecosystem?, String)>[
-                            (null, 'Core'),
-                            (Ecosystem.ops, 'Operations'),
-                            (Ecosystem.ride, 'Ride'),
-                          ])
-                            GestureDetector(
-                              onTap: () => Ecosystem.choose(item.$1),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 140),
-                                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: chosen == item.$1 ? AppColors.greenSoft : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  item.$2,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: chosen == item.$1 ? AppColors.onGreenSoft : AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -3408,12 +3237,18 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                 onStop: _stopInAppNav,
               ),
             ),
-          // Right Floating 3D Isometric Spatial Rail (exact HTML `.map-iso-rail`)
+          // Right Floating 3D Isometric Spatial Rail (Role-gated via Ecosystem matrix)
           Positioned(
             right: 12,
-            top: MediaQuery.of(context).padding.top + 116,
+            top: MediaQuery.of(context).padding.top + 80,
             child: Column(
               children: [
+                _isoRailBtn(
+                  icon: Icons.navigation_rounded,
+                  badge: 'GO',
+                  onTap: _navigate,
+                ),
+                const SizedBox(height: 10),
                 _isoRailBtn(
                   asset: AppIso.digipin,
                   badge: 'PIN',
@@ -3425,12 +3260,15 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                   badge: 'ZONES',
                   onTap: _showSafeZonesSheet,
                 ),
-                const SizedBox(height: 10),
-                _isoRailBtn(
-                  icon: Icons.speed_rounded,
-                  badge: 'NUMS',
-                  onTap: () => setState(() => _cockpitOpen = true),
-                ),
+                // NUMS telemetry cockpit is gated strictly to Ride lens (cyclists, riders, trekkers).
+                if (Ecosystem.canAccessNumsCockpit) ...[
+                  const SizedBox(height: 10),
+                  _isoRailBtn(
+                    icon: Icons.speed_rounded,
+                    badge: 'NUMS',
+                    onTap: () => setState(() => _cockpitOpen = true),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 _isoRailBtn(
                   icon: Icons.center_focus_strong_rounded,
@@ -3782,48 +3620,55 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
                         actionLabel: 'Open app settings',
                         onAction: () => openAppSettings(),
                       ),
-                    if (gpsLine.isNotEmpty)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            gpsLine,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.muted,
-                            ),
-                          ),
+                    if (gpsLine.isNotEmpty ||
+                        (me != null && Digipin.encode(me.lat, me.lng) != null))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            if (gpsLine.isNotEmpty)
+                              Expanded(
+                                child: Text(
+                                  gpsLine,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tabularStyle(
+                                    const TextStyle(
+                                      fontSize: AppType.caption,
+                                      color: AppColors.muted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (me != null &&
+                                Digipin.encode(me.lat, me.lng) != null) ...[
+                              const SizedBox(width: AppGrid.s1),
+                              DigipinChip(
+                                code: Digipin.encode(me.lat, me.lng)!,
+                                label: 'Me',
+                                compact: true,
+                                onShare: () => _shareText(
+                                  'My live PinTalk location · DIGIPIN: ${Digipin.encode(me.lat, me.lng)}',
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 2),
+                        padding: const EdgeInsets.only(top: 4),
                         child: Text(
                           meetLine,
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: AppType.caption,
                             color: AppColors.muted,
                           ),
                         ),
                       ),
                     ),
-                    if (me != null && Digipin.encode(me.lat, me.lng) != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: DigipinChip(
-                            code: Digipin.encode(me.lat, me.lng)!,
-                            label: 'Me',
-                            compact: true,
-                            onShare: () => _shareText(
-                              'My live PinTalk location · DIGIPIN: ${Digipin.encode(me.lat, me.lng)}',
-                            ),
-                          ),
-                        ),
-                      ),
                     const SizedBox(height: 12),
                     if (_isGroup)
                       Row(

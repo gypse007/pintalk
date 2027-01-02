@@ -105,12 +105,12 @@ class _PermissionsSetupScreenState extends State<PermissionsSetupScreen>
     if (mounted) widget.onFinished();
   }
 
-  int get _doneCount =>
-      [_loc, _locBg, _mic, _notif, _island, _battery].where((e) => e).length;
+  int get _coreDoneCount =>
+      [_loc, _locBg, _mic, _notif, _battery].where((e) => e).length;
 
   @override
   Widget build(BuildContext context) {
-    final progress = _doneCount / 6.0;
+    final progress = _coreDoneCount / 5.0;
     return Scaffold(
       body: AmbientBackdrop(
         child: SafeArea(
@@ -143,18 +143,18 @@ class _PermissionsSetupScreenState extends State<PermissionsSetupScreen>
                             vertical: 6,
                           ),
                           decoration: BoxDecoration(
-                            color: _doneCount == 6
+                            color: _coreDoneCount == 5
                                 ? AppColors.green
                                 : AppColors.greenSoft,
                             borderRadius: BorderRadius.circular(99),
                           ),
                           child: Text(
-                            '$_doneCount / 6 ready',
+                            '$_coreDoneCount / 5 ready',
                             style: tabularStyle(
                               TextStyle(
                                 fontSize: AppType.caption,
                                 fontWeight: FontWeight.w800,
-                                color: _doneCount == 6
+                                color: _coreDoneCount == 5
                                     ? Colors.white
                                     : AppColors.greenDark,
                               ),
@@ -217,8 +217,8 @@ class _PermissionsSetupScreenState extends State<PermissionsSetupScreen>
                     const SizedBox(height: AppGrid.s1),
                     _permCard(
                       icon: Icons.layers_rounded,
-                      title: 'Floating Call Island',
-                      subtitle: 'Stay connected over other apps',
+                      title: 'Floating Call Island (Optional)',
+                      subtitle: 'Skip if your phone hides overlays',
                       granted: _island,
                       onTap: _requestIsland,
                     ),

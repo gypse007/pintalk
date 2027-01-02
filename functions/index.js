@@ -155,7 +155,12 @@ async function sendRing(request) {
     };
   } else if (kind === 'cancel') {
     message = {
-      data: { type: 'cancel', connectionId: id },
+      data: {
+        type: 'cancel',
+        connectionId: id,
+        callerName: room.isCircle ? myName + ' \u00b7 ' + room.label : myName,
+        callId: id + '-miss-' + Date.now(),
+      },
       android: { priority: 'high', ttl: 30000 },
     };
   } else if (kind === 'decline') {

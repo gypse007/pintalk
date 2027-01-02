@@ -8,7 +8,6 @@ import 'activity_screen.dart';
 import 'auth_screens.dart';
 import 'backend.dart';
 import 'call_session.dart';
-import 'design_demo_screen.dart';
 import 'ecosystem.dart';
 import 'new_circle_screen.dart';
 import 'onboarding_screen.dart';
@@ -18,7 +17,6 @@ import 'privacy.dart';
 import 'privacy_screen.dart';
 import 'push.dart';
 import 'ride.dart';
-import 'setup_screen.dart';
 import 'story_share_screen.dart';
 import 'talk_screen.dart';
 import 'theme.dart';
@@ -215,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Add a person or circle first to open a Live Room.'),
+        content: Text('Add a person or crew first to open a Live Room.'),
       ),
     );
   }
@@ -288,7 +286,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Icon(Icons.groups_2_outlined, color: AppColors.orange),
                 ),
                 title: const Text(
-                  'New circle',
+                  'New crew',
                   style: TextStyle(
                     fontSize: AppType.title,
                     fontWeight: FontWeight.w700,
@@ -408,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.logout_rounded,
                       size: 16, color: AppColors.orangeDark),
                   label: const Text(
-                    'Leave circle',
+                    'Leave crew',
                     style: TextStyle(
                       fontSize: AppType.body,
                       color: AppColors.orangeDark,
@@ -947,7 +945,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             icon: Icons.mic_rounded,
                             title: 'Live Room',
                             subtitle: allRooms.isEmpty
-                                ? 'Add a circle'
+                                ? 'Add a crew'
                                 : '${allRooms.length} ready',
                             accent: AppColors.green,
                             bg: AppColors.greenSoft,
@@ -1021,7 +1019,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               IsoArt(asset: lens.isoAsset, size: 64),
                               const SizedBox(height: AppGrid.s1),
                               const Text(
-                                'No circles yet',
+                                'No crews yet',
                                 style: TextStyle(
                                   fontSize: AppType.title,
                                   fontWeight: FontWeight.w800,
@@ -1030,7 +1028,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'Open Circles to add friends or start a group.',
+                                'Open Crew to add friends or start a group.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: AppType.body,
@@ -1289,7 +1287,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             )
                           : const Text(
-                              'Circles',
+                              'Crew',
                               style: TextStyle(
                                 fontSize: AppType.display,
                                 fontWeight: FontWeight.w800,
@@ -1434,7 +1432,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 else if (fIn.isEmpty && fOut.isEmpty)
                   EmptyStateCard(
                     isoAsset: _activeLens.isoAsset,
-                    title: 'Start your first circle',
+                    title: 'Start your first crew',
                     body:
                         'Tap + to add a friend by @username or create a group room. Your handle is @${profile['username']}.',
                     actionLabel: 'Add person',
@@ -1686,44 +1684,66 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.green,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Sharing live location',
-                            style: TextStyle(
-                              fontSize: AppType.body,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                          Text(
-                            'Per-circle toggles & auto-stop timer',
-                            style: TextStyle(
-                              fontSize: AppType.caption,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
+              Builder(
+                builder: (_) {
+                  final sharingOn = Privacy.master && !Privacy.paused;
+                  return AnimatedContainer(
+                    duration: AppMotion.adapt(context, AppMotion.fast),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: sharingOn ? AppColors.green : AppColors.sand,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: sharingOn
+                            ? AppColors.greenDark
+                            : AppColors.border,
                       ),
                     ),
-                    Switch(
-                      value: Privacy.master && !Privacy.paused,
-                      activeThumbColor: Colors.white,
-                      activeTrackColor: Colors.white.withValues(alpha: 0.35),
-                      onChanged: (_) => _openPrivacy(),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                sharingOn
+                                    ? 'Sharing live location'
+                                    : 'Location sharing off',
+                                style: TextStyle(
+                                  fontSize: AppType.body,
+                                  fontWeight: FontWeight.w700,
+                                  color: sharingOn
+                                      ? Colors.white
+                                      : AppColors.ink,
+                                ),
+                              ),
+                              Text(
+                                sharingOn
+                                    ? 'Visible to selected crew members'
+                                    : 'Paused · no one sees your live pin',
+                                style: TextStyle(
+                                  fontSize: AppType.caption,
+                                  color: sharingOn
+                                      ? Colors.white70
+                                      : AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: sharingOn,
+                          activeThumbColor: Colors.white,
+                          activeTrackColor:
+                              Colors.white.withValues(alpha: 0.35),
+                          inactiveThumbColor: AppColors.muted,
+                          inactiveTrackColor: AppColors.surfaceHighest,
+                          onChanged: (_) => _openPrivacy(),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
               const SizedBox(height: AppGrid.s2),
               LiquidSegmentBar(
@@ -1748,7 +1768,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _openPrivacy,
                   icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: const Text('Manage per-circle privacy'),
+                  label: const Text('Manage per-crew privacy'),
                 ),
               ),
             ],
@@ -1762,48 +1782,24 @@ class _HomeScreenState extends State<HomeScreen> {
               _meLinkTile(
                 icon: Icons.verified_user_outlined,
                 title: 'Permissions & Quick Setup',
-                subtitle: 'Mic, location, alerts, island & battery',
+                subtitle: 'Mic, location, alerts, optional island & battery',
                 onTap: _openPermissions,
               ),
               _meLinkTile(
                 icon: Icons.show_chart_rounded,
                 title: 'Activity & Log',
-                subtitle: 'Weekly progress, rides, ops & badges',
+                subtitle: 'Completed sessions, rides, ops & story cards',
                 onTap: _openActivityPage,
               ),
               _meLinkTile(
                 icon: Icons.auto_stories_outlined,
                 title: 'Story Share Studio',
                 subtitle: 'Real map cards · location hidden by default',
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const StoryShareScreen(),
-                    ),
-                  );
-                },
-              ),
-              _meLinkTile(
-                icon: Icons.palette_outlined,
-                title: 'Design Demo',
-                subtitle: 'Tokens, motion & haptics',
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const DesignDemoScreen(),
-                    ),
-                  );
-                },
-              ),
-              _meLinkTile(
-                icon: Icons.science_outlined,
-                title: 'Test Mode',
-                subtitle: 'Manual token connection',
                 showDivider: false,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => const SetupScreen(),
+                      builder: (_) => const StoryShareScreen(),
                     ),
                   );
                 },

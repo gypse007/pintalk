@@ -43,7 +43,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     _ActItem(
       type: 'core',
       iso: AppIso.trek,
-      user: 'Weekend Circle',
+      user: 'Weekend Crew',
       time: 'Sun · 05:50 AM',
       title: 'Ridge Trail Meetup',
       kpis: [('Dist', '6.4 km'), ('Elev', '184 m'), ('Pins', '3'), ('Crumbs', '14')],

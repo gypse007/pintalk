@@ -78,12 +78,17 @@ class InAppRoute {
   final bool isOfflineFallback;
 
   String get etaText {
-    final mins = (durationSeconds / 60).round();
-    if (mins < 1) return '< 1 min';
-    if (mins < 60) return '$mins min';
-    final h = mins ~/ 60;
-    final m = mins % 60;
-    return m == 0 ? '${h}h' : '${h}h ${m}m';
+    final totalMins = (durationSeconds / 60).round();
+    if (totalMins < 1) return '< 1 min';
+    if (totalMins < 60) return '$totalMins min';
+    final totalHours = totalMins ~/ 60;
+    final m = totalMins % 60;
+    if (totalHours >= 24) {
+      final d = totalHours ~/ 24;
+      final h = totalHours % 24;
+      return h == 0 ? '${d}d' : '${d}d ${h}h';
+    }
+    return m == 0 ? '${totalHours}h' : '${totalHours}h ${m}m';
   }
 
   RouteStep? get nextStep {
@@ -134,8 +139,11 @@ class InAppRouting {
         for (final c in rawCoords)
           LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
       ];
-      final distance = (r['distance'] as num?)?.toDouble() ?? 0;
-      final duration = (r['duration'] as num?)?.toDouble() ?? 0;
+      final rawDistance = (r['distance'] as num?)?.toDouble() ?? 0;
+      final rawDuration = (r['duration'] as num?)?.toDouble() ?? 0;
+      // Sanity-check OSRM duration against physical speed caps so absurd values
+      // (e.g., 300 km cycling under 3 hours) can never appear.
+      final duration = _calibrateDuration(rawDistance, rawDuration, mode);
 
       final steps = <RouteStep>[];
       final legs = r['legs'] as List? ?? const [];
@@ -153,7 +161,7 @@ class InAppRouting {
             RouteStep(
               instruction: _formatInstruction(type, mod, name),
               distanceMeters: d,
-              durationSeconds: t,
+              durationSeconds: _calibrateDuration(d, t, mode),
               maneuverType: type,
               modifier: mod,
               roadName: name,
@@ -164,7 +172,7 @@ class InAppRouting {
 
       return InAppRoute(
         points: points.isEmpty ? [origin, destination] : points,
-        distanceMeters: distance,
+        distanceMeters: rawDistance,
         durationSeconds: duration,
         steps: steps,
         mode: mode,
@@ -178,26 +186,58 @@ class InAppRouting {
     }
   }
 
+  /// Realistic average speed in m/s for each travel mode and distance band.
+  static double _realisticSpeedMps(double distanceMeters, RouteMode mode) {
+    final km = distanceMeters / 1000.0;
+    return switch (mode) {
+      // City driving ~28 km/h, highway trips ~58 km/h
+      RouteMode.driving => (km >= 20 ? 58.0 : 28.0) / 3.6,
+      // Real-world sustained cycling ~16 km/h (slower on multi-hour rides)
+      RouteMode.cycling => (km >= 80 ? 14.0 : 16.5) / 3.6,
+      // Real-world walking pace ~4.8 km/h
+      RouteMode.foot => 4.8 / 3.6,
+    };
+  }
+
+  /// Guards against impossible ETAs returned by public routing profiles.
+  static double _calibrateDuration(
+    double distanceMeters,
+    double apiDurationSeconds,
+    RouteMode mode,
+  ) {
+    if (distanceMeters <= 0) return 0;
+    final expected = distanceMeters / _realisticSpeedMps(distanceMeters, mode);
+    // Max physically plausible speed caps (m/s): Drive 105 km/h, Cycle 28 km/h, Walk 6.5 km/h.
+    final maxPlausibleSpeed = switch (mode) {
+      RouteMode.driving => 105.0 / 3.6,
+      RouteMode.cycling => 28.0 / 3.6,
+      RouteMode.foot => 6.5 / 3.6,
+    };
+    final minAllowedSeconds = distanceMeters / maxPlausibleSpeed;
+    if (apiDurationSeconds <= 0 || apiDurationSeconds < minAllowedSeconds) {
+      return expected;
+    }
+    return apiDurationSeconds;
+  }
+
   static InAppRoute _offlineFallback(
     LatLng origin,
     LatLng destination,
     RouteMode mode,
   ) {
-    final meters = const Distance().as(LengthUnit.Meter, origin, destination);
-    final speedMps = switch (mode) {
-      RouteMode.driving => 10.0,
-      RouteMode.cycling => 4.2,
-      RouteMode.foot => 1.3,
-    };
+    final straightMeters = const Distance().as(LengthUnit.Meter, origin, destination);
+    // Apply ~1.28x road-detour factor so offline estimates stay honest.
+    final estRoadMeters = straightMeters * 1.28;
+    final estSeconds = estRoadMeters / _realisticSpeedMps(estRoadMeters, mode);
     return InAppRoute(
       points: [origin, destination],
-      distanceMeters: meters,
-      durationSeconds: meters / speedMps,
+      distanceMeters: estRoadMeters,
+      durationSeconds: estSeconds,
       steps: [
         RouteStep(
           instruction: 'Offline direct bearing to destination',
-          distanceMeters: meters,
-          durationSeconds: meters / speedMps,
+          distanceMeters: estRoadMeters,
+          durationSeconds: estSeconds,
           maneuverType: 'depart',
         ),
       ],
@@ -357,38 +397,75 @@ class InAppNavBanner extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              for (final m in RouteMode.values)
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => onModeChange(m),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      decoration: BoxDecoration(
-                        color: m == mode
-                            ? AppColors.cream
-                            : Colors.white.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
+              // Show ONLY the active travel mode pill; tap to switch mode cleanly.
+              PopupMenuButton<RouteMode>(
+                initialValue: mode,
+                color: AppColors.callBarSurface,
+                onSelected: onModeChange,
+                itemBuilder: (_) => [
+                  for (final m in RouteMode.values)
+                    PopupMenuItem<RouteMode>(
+                      value: m,
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             m.icon,
-                            size: 13,
-                            color: m == mode ? AppColors.ink : Colors.white70,
+                            size: 16,
+                            color: m == mode ? AppColors.mint : Colors.white70,
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 8),
                           Text(
                             m.label,
-                            style: TextStyle(
-                              fontSize: 11,
+                            style: const TextStyle(
+                              color: Colors.white,
                               fontWeight: FontWeight.w700,
-                              color: m == mode ? AppColors.ink : Colors.white,
+                              fontSize: AppType.caption,
                             ),
                           ),
                         ],
                       ),
+                    ),
+                ],
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.cream,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(mode.icon, size: 14, color: AppColors.ink),
+                      const SizedBox(width: 6),
+                      Text(
+                        mode.label,
+                        style: const TextStyle(
+                          fontSize: AppType.caption,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.expand_more_rounded,
+                          size: 15, color: AppColors.muted),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (route != null)
+                Expanded(
+                  child: Text(
+                    route!.isOfflineFallback
+                        ? 'Est. road · offline'
+                        : 'Live ${mode.label.toLowerCase()} ETA',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: AppType.caption,
+                      color: AppColors.callBarMuted,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
