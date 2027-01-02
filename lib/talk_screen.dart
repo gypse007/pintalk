@@ -1357,7 +1357,7 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       final km = _metres(me.point, point) / 1000.0;
       if (Ecosystem.isRide && RideKind.current.value == RideKind.trek) {
         smartMode = RouteMode.foot;
-      } else if (Ecosystem.isRide && RideKind.current.value == RideKind.cycle) {
+      } else if (Ecosystem.isRide && RideKind.current.value == RideKind.cycling) {
         smartMode = km > 80 ? RouteMode.driving : RouteMode.cycling;
       } else if (km < 2.0) {
         smartMode = RouteMode.foot;
