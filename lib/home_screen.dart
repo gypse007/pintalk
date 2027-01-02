@@ -352,7 +352,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           isGroup
                               ? '${r.members?.length ?? 0} members'
                               : (r.username.isEmpty
-                                  ? 'Circle member'
+                                  ? 'Crew member'
                                   : '@${r.username}'),
                           style: const TextStyle(
                             fontSize: AppType.caption,
@@ -761,7 +761,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     final d = doc.data();
                     groups.add(_Row(
                       Backend.circleRoomId(doc.id),
-                      (d['name'] as String?) ?? 'Circle',
+                      (d['name'] as String?) ?? 'Crew',
                       '',
                       circleDocId: doc.id,
                       members: List<String>.from(d['members'] as List? ?? []),
@@ -1229,7 +1229,7 @@ class _HomeScreenState extends State<HomeScreen> {
               final d = doc.data();
               groups.add(_Row(
                 Backend.circleRoomId(doc.id),
-                (d['name'] as String?) ?? 'Circle',
+                (d['name'] as String?) ?? 'Crew',
                 '',
                 circleDocId: doc.id,
                 members: List<String>.from(d['members'] as List? ?? []),

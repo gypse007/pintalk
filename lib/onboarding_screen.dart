@@ -129,7 +129,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     kicker: 'PERSISTENT VOICE',
                     title: 'Talk & see live pins together',
                     body:
-                        'Hold to talk in any circle with live GPS. Press Back anytime — your voice stays alive in the floating pill.',
+                        'Hold to talk in any crew with live GPS. Press Back anytime — your voice stays alive in the floating pill.',
                     card: _MiniPreviewRow(
                       items: const [
                         (Icons.mic_rounded, 'Hold PTT', 'Live Opus'),
@@ -254,7 +254,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'You can switch ecosystems anytime right from the Circles header.',
+                          'You can switch ecosystems anytime right from the Crew header.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
@@ -328,7 +328,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              isLast ? 'Enter Circles' : 'Continue',
+                              isLast ? 'Enter Crew' : 'Continue',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 14.5,

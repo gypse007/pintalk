@@ -36,7 +36,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
   Future<void> _create() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
-      setState(() => _problem = 'Give the circle a name.');
+      setState(() => _problem = 'Give the crew a name.');
       return;
     }
     if (_picked.isEmpty) {
@@ -64,7 +64,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.cream,
-        title: const Text('New circle',
+        title: const Text('New crew',
             style: TextStyle(fontWeight: FontWeight.w700)),
       ),
       body: ListView(
@@ -75,14 +75,14 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
             maxLength: 30,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
-              labelText: 'Circle name',
+              labelText: 'Crew name',
               hintText: 'Family Trip',
               border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 8),
           const Text(
-            'Only the people you pick can talk to the circle and see each '
+            'Only the people you pick can talk to the crew and see each '
             'other\'s location. Up to 7 people.',
             style: TextStyle(color: AppColors.muted, height: 1.4),
           ),
@@ -130,7 +130,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
               minimumSize: const Size.fromHeight(52),
             ),
             onPressed: _busy ? null : _create,
-            child: Text(_busy ? 'Creating...' : 'Create circle'),
+            child: Text(_busy ? 'Creating...' : 'Create crew'),
           ),
         ],
       ),

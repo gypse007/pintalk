@@ -1333,13 +1333,10 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
     });
     if (_mapReady && route.points.length >= 2) {
       try {
-        _map.fitCamera(
-          CameraFit.coordinates(
-            coordinates: route.points,
-            padding: const EdgeInsets.fromLTRB(48, 170, 48, 250),
-            maxZoom: 17,
-          ),
-        );
+        // Google Maps-like live launch: focus close onto origin looking into
+        // the start of the route so you can begin moving immediately.
+        _map.move(me.point, 16.5);
+        _follow = true;
       } catch (_) {}
     }
   }
@@ -2977,46 +2974,107 @@ class _TalkScreenState extends State<TalkScreen> with WidgetsBindingObserver {
       if (_meetPoint != null)
         Marker(
           point: _meetPoint!,
-          width: 140,
-          height: 68,
+          width: 164,
+          height: 82,
           alignment: Alignment.topCenter,
           child: GestureDetector(
             onTap: _meetMenu,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.callBar,
-                    borderRadius: BorderRadius.circular(99),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x33151B18), blurRadius: 6),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.flag_rounded, size: 12, color: AppColors.mint),
-                      SizedBox(width: 4),
-                      Text(
-                        'Meet Point',
-                        style: TextStyle(
+            child: Builder(
+              builder: (_) {
+                final by = (_meet?.by ?? '').trim();
+                final firstName =
+                    by.isEmpty ? '' : by.split(RegExp(r'\s+')).first;
+                final initials = by.isEmpty
+                    ? 'MP'
+                    : by
+                        .split(RegExp(r'\s+'))
+                        .where((p) => p.isNotEmpty)
+                        .take(2)
+                        .map((p) => p[0].toUpperCase())
+                        .join();
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.callBar,
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x33151B18),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.flag_rounded,
+                            size: 12,
+                            color: AppColors.mint,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              firstName.isEmpty
+                                  ? 'Meet Point'
+                                  : 'Meet · $firstName',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: AppType.caption,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    // Teardrop-style creator avatar pin carrying name initials (DP) inside
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.orange,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2.5),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x40151B18),
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        initials,
+                        style: const TextStyle(
                           color: Colors.white,
                           fontSize: AppType.caption,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.2,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.location_on_rounded,
-                  color: AppColors.orange,
-                  size: 38,
-                  semanticLabel: 'Meet point',
-                ),
-              ],
+                    ),
+                    Container(
+                      width: 3,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: AppColors.orangeDark,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),

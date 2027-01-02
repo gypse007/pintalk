@@ -582,7 +582,7 @@ class _SignInScreenState extends State<SignInScreen> {
                                   Text(
                                     _creating
                                         ? 'Create Account'
-                                        : 'Enter Circles',
+                                        : 'Enter Crew',
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 14,
@@ -770,7 +770,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       child: Center(
                         child: Text(
-                          _busy ? 'Saving…' : 'Enter Circles →',
+                          _busy ? 'Saving…' : 'Enter Crew →',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 14,
